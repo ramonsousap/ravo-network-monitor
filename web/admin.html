@@ -333,6 +333,27 @@
               <input id="f-loss-unstable" type="number" min="0" step="0.1">
             </div>
 
+            <h3 class="group-title">Avaliação da qualidade atual</h3>
+            <div class="field">
+              <label for="f-quality-window">Janela de avaliação</label>
+              <input id="f-quality-window" type="text" placeholder="60s">
+              <span class="hint">Ex.: 30s, 60s, 2m.</span>
+            </div>
+            <div class="field">
+              <label for="f-quality-min-samples">Amostras mínimas na janela</label>
+              <input id="f-quality-min-samples" type="number" min="1" step="1">
+            </div>
+            <div class="field">
+              <label for="f-quality-degrade-after">Tempo para rebaixar o estado</label>
+              <input id="f-quality-degrade-after" type="text" placeholder="20s">
+              <span class="hint">Evidência de piora necessária antes de mudar o estado.</span>
+            </div>
+            <div class="field">
+              <label for="f-quality-recover-after">Estabilidade para elevar o estado</label>
+              <input id="f-quality-recover-after" type="text" placeholder="60s">
+              <span class="hint">Tempo de melhora contínua para recuperar o estado.</span>
+            </div>
+
             <h3 class="group-title">Política de incidentes</h3>
             <div class="field">
               <label for="f-confirm-failures">Falhas para confirmar o destino</label>

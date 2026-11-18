@@ -7,6 +7,8 @@
 package status
 
 import (
+	"time"
+
 	"ravo-monitor/internal/config"
 	"ravo-monitor/internal/metrics"
 )
@@ -88,13 +90,18 @@ type Quality struct {
 	Overall Level `json:"overall"`
 }
 
+// noData é a classificação devolvida quando não há medições suficientes.
+func noData() Quality {
+	return Quality{LevelNoData, LevelNoData, LevelNoData, LevelNoData}
+}
+
 // Classify avalia um resumo agregado conforme os limiares configurados.
 //
 // A classificação geral é a pior entre as dimensões disponíveis. Quando há
 // medições, mas nenhuma resposta, o resultado é offline.
 func Classify(s metrics.Summary, th config.Thresholds) Quality {
 	if !s.HasData {
-		return Quality{LevelNoData, LevelNoData, LevelNoData, LevelNoData}
+		return noData()
 	}
 
 	var q Quality
@@ -124,6 +131,82 @@ func Classify(s metrics.Summary, th config.Thresholds) Quality {
 	return q
 }
 
+// ClassifyWindow avalia a janela móvel de qualidade.
+//
+// Quando a janela ainda não reúne o mínimo de medições configurado, o
+// resultado é "sem dados": conclusões não devem ser tiradas de amostras
+// insuficientes.
+func ClassifyWindow(s metrics.Summary, th config.Thresholds, minSamples int) Quality {
+	if minSamples > 0 && s.Sent < minSamples {
+		return noData()
+	}
+	return Classify(s, th)
+}
+
+// Steady aplica histerese à classificação da qualidade.
+//
+// O nível exibido só é rebaixado após a janela móvel apontar uma qualidade
+// pior de forma consistente durante o tempo de degradação, e só é elevado após
+// a janela apontar uma qualidade melhor de forma estável durante o tempo de
+// recuperação. A histerese atua apenas sobre a qualidade: uma interrupção
+// confirmada da conectividade continua sendo reportada de imediato.
+//
+// As diferenças que não alteram a gravidade geral (por exemplo, um único
+// indicador) são aplicadas na hora, para que os indicadores e o estado geral
+// permaneçam coerentes entre si.
+type Steady struct {
+	cur       Quality
+	candidate Quality
+	since     time.Time
+}
+
+// Current devolve a classificação estável corrente.
+func (s *Steady) Current() Quality {
+	if s.cur == (Quality{}) {
+		return noData()
+	}
+	return s.cur
+}
+
+// Observe recebe a classificação instantânea da janela móvel e devolve a
+// classificação estável no instante informado. Uma janela sem dados não altera
+// a referência corrente.
+func (s *Steady) Observe(raw Quality, now time.Time, degradeAfter, recoverAfter time.Duration) Quality {
+	if raw.Overall == LevelNoData {
+		return s.Current()
+	}
+
+	// Primeira classificação: não há referência anterior a preservar.
+	if s.cur == (Quality{}) {
+		s.cur, s.candidate, s.since = raw, raw, time.Time{}
+		return s.cur
+	}
+
+	// Mesmo nível, diferença que não muda a gravidade geral, ou uma janela
+	// inteira sem nenhuma resposta (evidência forte de queda): aplica de
+	// imediato. A histerese existe para filtrar oscilações pontuais, não para
+	// esconder uma falha real e persistente.
+	if raw == s.cur || severity(raw.Overall) == severity(s.cur.Overall) || raw.Overall == LevelOffline {
+		s.cur, s.candidate, s.since = raw, raw, time.Time{}
+		return s.cur
+	}
+
+	// A evidência ainda não se manteve: reinicia a contagem.
+	if s.candidate != raw {
+		s.candidate, s.since = raw, now
+		return s.cur
+	}
+
+	need := recoverAfter
+	if severity(raw.Overall) > severity(s.cur.Overall) {
+		need = degradeAfter
+	}
+	if need <= 0 || now.Sub(s.since) >= need {
+		s.cur, s.candidate, s.since = raw, raw, time.Time{}
+	}
+	return s.cur
+}
+
 // State é o estado geral exibido no topo do dashboard.
 type State string
 
@@ -138,17 +221,21 @@ const (
 	StateNoData State = "SEM DADOS"
 )
 
-// OverallState determina o estado geral a partir do resumo externo, do estado
-// da WAN confirmado pela política de incidentes e dos limiares.
-func OverallState(external metrics.Summary, wanDown bool, th config.Thresholds) State {
-	if !external.HasData {
-		return StateNoData
-	}
+// StateFor determina o estado geral a partir da classificação estável da
+// qualidade e da conectividade confirmada pela política de incidentes.
+//
+// Conectividade e qualidade são independentes: o estado só é OFFLINE quando a
+// indisponibilidade foi confirmada pela política de incidentes. Uma qualidade
+// baixa, sem queda confirmada, resulta em INSTABILIDADE — nunca offline.
+func StateFor(q Quality, wanDown bool) State {
 	if wanDown {
 		return StateOffline
 	}
-	switch Classify(external, th).Overall {
-	case LevelUnstable, LevelBad, LevelOffline:
+	switch {
+	case severity(q.Overall) == 0:
+		// Sem nível definido (inclui "sem dados"): nada a classificar.
+		return StateNoData
+	case severity(q.Overall) >= severity(LevelUnstable):
 		return StateInstability
 	default:
 		return StateOnline

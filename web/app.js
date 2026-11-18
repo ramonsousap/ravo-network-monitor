@@ -344,33 +344,52 @@ function setBadge(id, level) {
 }
 
 function renderCards(data) {
-  const summary = data.external_summary || {};
+  // Os indicadores de latência, jitter e perda usam a janela móvel de
+  // avaliação (quality_window); a disponibilidade usa a janela em memória.
+  const qualityWindow = data.quality_window || {};
   const quality = data.quality || {};
   const availability = data.availability || {};
-  const hasData = !!summary.has_data;
+  const hasQuality = !!qualityWindow.has_data;
+  const hasAvailability = !!(data.external_summary && data.external_summary.has_data);
 
   const currentLatency = averageCurrentLatency(data.targets || []);
-  byId('latency-value').textContent = hasData ? fmtMs(summary.avg_ms) : '—';
+  byId('latency-value').textContent = hasQuality ? fmtMs(qualityWindow.avg_ms) : '—';
   byId('latency-current').textContent = currentLatency === null ? '—' : `${fmtMs(currentLatency)} ms`;
-  byId('latency-min').textContent = hasData ? `${fmtMs(summary.min_ms)} ms` : '—';
-  byId('latency-max').textContent = hasData ? `${fmtMs(summary.max_ms)} ms` : '—';
+  byId('latency-min').textContent = hasQuality ? `${fmtMs(qualityWindow.min_ms)} ms` : '—';
+  byId('latency-max').textContent = hasQuality ? `${fmtMs(qualityWindow.max_ms)} ms` : '—';
   setBadge('badge-latency', quality.latency);
 
-  byId('jitter-value').textContent = hasData && summary.received >= 2 ? fmtMs(summary.jitter_ms) : '—';
+  byId('jitter-value').textContent =
+    hasQuality && qualityWindow.received >= 2 ? fmtMs(qualityWindow.jitter_ms) : '—';
   setBadge('badge-jitter', quality.jitter);
 
-  byId('loss-value').textContent = hasData ? fmtPercent(summary.loss_percent) : '—';
-  byId('loss-sent').textContent = hasData ? fmtInt(summary.sent) : '—';
-  byId('loss-received').textContent = hasData ? fmtInt(summary.received) : '—';
-  byId('loss-lost').textContent = hasData ? fmtInt(summary.lost) : '—';
+  byId('loss-value').textContent = hasQuality ? fmtPercent(qualityWindow.loss_percent) : '—';
+  byId('loss-sent').textContent = hasQuality ? fmtInt(qualityWindow.sent) : '—';
+  byId('loss-received').textContent = hasQuality ? fmtInt(qualityWindow.received) : '—';
+  byId('loss-lost').textContent = hasQuality ? fmtInt(qualityWindow.lost) : '—';
   setBadge('badge-loss', quality.loss);
 
-  const availabilityLevel = availabilityLevelFor(availability, hasData);
-  byId('availability-value').textContent = hasData ? fmtPercent(availability.availability_percent) : '—';
+  const availabilityLevel = availabilityLevelFor(availability, hasAvailability);
+  byId('availability-value').textContent = hasAvailability
+    ? fmtPercent(availability.availability_percent)
+    : '—';
   setBadge('badge-availability', availabilityLevel);
-  byId('availability-note').textContent = hasData
-    ? 'Fração de respostas recebidas na janela recente.'
+  byId('availability-note').textContent = hasAvailability
+    ? 'Fração de respostas recebidas no período recente monitorado.'
     : 'Aguardando medições suficientes.';
+
+  renderQualityWindowNote(data.quality_window_seconds);
+}
+
+/** Indica discretamente qual janela de medições define a qualidade atual. */
+function renderQualityWindowNote(seconds) {
+  const note = byId('quality-window-note');
+  if (!note) return;
+  const value = Number(seconds);
+  note.textContent =
+    isFinite(value) && value > 0
+      ? `Qualidade calculada sobre os últimos ${fmtInt(value)} segundos de medições.`
+      : 'Qualidade calculada sobre a janela recente de medições.';
 }
 
 function availabilityLevelFor(availability, hasData) {

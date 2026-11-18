@@ -27,9 +27,16 @@
   "timezone": "America/Sao_Paulo",
 
   "thresholds": {
-    "latency_ms": { "excellent": 30, "good": 80, "unstable": 150 },
-    "jitter_ms": { "excellent": 5, "good": 20, "unstable": 50 },
-    "loss_percent": { "excellent": 0, "good": 1, "unstable": 5 }
+    "latency_ms": { "excellent": 50, "good": 100, "unstable": 180 },
+    "jitter_ms": { "excellent": 10, "good": 30, "unstable": 60 },
+    "loss_percent": { "excellent": 0.5, "good": 1, "unstable": 3 }
+  },
+
+  "quality": {
+    "window": "60s",
+    "min_samples": 10,
+    "degrade_after": "20s",
+    "recover_after": "60s"
   },
 
   "incident_policy": {

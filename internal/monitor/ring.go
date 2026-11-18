@@ -1,6 +1,10 @@
 package monitor
 
-import "ravo-monitor/internal/metrics"
+import (
+	"time"
+
+	"ravo-monitor/internal/metrics"
+)
 
 // Ring é um buffer circular de amostras mantido em memória para consultas
 // rápidas do estado recente, sem tocar no banco.
@@ -33,6 +37,23 @@ func (r *Ring) Snapshot() []metrics.Sample {
 	start := (r.next - r.size + len(r.buf)) % len(r.buf)
 	for i := 0; i < r.size; i++ {
 		out = append(out, r.buf[(start+i)%len(r.buf)])
+	}
+	return out
+}
+
+// Since devolve as amostras com carimbo igual ou posterior ao instante
+// informado, em ordem cronológica. É a base da janela móvel de avaliação: o
+// histórico bruto permanece no buffer e apenas as amostras antigas são
+// descartadas do cálculo.
+func (r *Ring) Since(cutoff time.Time) []metrics.Sample {
+	out := make([]metrics.Sample, 0, r.size)
+	start := (r.next - r.size + len(r.buf)) % len(r.buf)
+	for i := 0; i < r.size; i++ {
+		sample := r.buf[(start+i)%len(r.buf)]
+		if sample.TS.Before(cutoff) {
+			continue
+		}
+		out = append(out, sample)
 	}
 	return out
 }

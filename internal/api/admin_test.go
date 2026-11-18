@@ -161,6 +161,12 @@ func (c *adminClient) settingsPayload() map[string]any {
 			"jitter_ms":    map[string]any{"excellent": 5.0, "good": 20.0, "unstable": 50.0},
 			"loss_percent": map[string]any{"excellent": 0.0, "good": 1.0, "unstable": 5.0},
 		},
+		"quality": map[string]any{
+			"window":        "45s",
+			"min_samples":   8,
+			"degrade_after": "15s",
+			"recover_after": "45s",
+		},
 		"incident_policy": map[string]any{
 			"confirm_failures":  3,
 			"wan_quorum":        2,
@@ -193,6 +199,12 @@ func TestAdminUpdateSettings(t *testing.T) {
 	}
 	if got := resp.Settings.PingTimeout.Std().String(); got != "800ms" {
 		t.Fatalf("ping_timeout = %q, esperado 800ms", got)
+	}
+	if got := resp.Settings.Quality.Window.Std().String(); got != "45s" {
+		t.Fatalf("quality.window = %q, esperado 45s", got)
+	}
+	if got := resp.Settings.Quality.MinSamples; got != 8 {
+		t.Fatalf("quality.min_samples = %d, esperado 8", got)
 	}
 	// A configuração em execução também deve refletir a alteração.
 	if got := s.store.Config().PortalName; got != "PORTAL TESTE" {

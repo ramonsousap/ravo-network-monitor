@@ -14,6 +14,7 @@ import (
 	"ravo-monitor/internal/icmp"
 	"ravo-monitor/internal/incidents"
 	"ravo-monitor/internal/metrics"
+	"ravo-monitor/internal/status"
 )
 
 // targetState reúne o estado corrente de um destino.
@@ -40,6 +41,12 @@ type Collector struct {
 	mu      sync.RWMutex
 	cfg     *config.Config
 	targets []*targetState
+	// steady mantém a qualidade estável (com histerese) sobre a janela móvel.
+	// É protegido por mu.
+	steady status.Steady
+	// windowSummary guarda o resumo da janela móvel avaliada mais recentemente.
+	// É protegido por mu.
+	windowSummary metrics.Summary
 
 	writeCh chan database.Measurement
 	dropped atomic.Int64
@@ -132,9 +139,10 @@ func (c *Collector) startLoopsLocked() {
 		c.wg.Add(1)
 		go c.probeLoop(ctx, t)
 	}
-	c.wg.Add(2)
+	c.wg.Add(3)
 	go c.writerLoop(ctx)
 	go c.pruneLoop(ctx)
+	go c.qualityLoop(ctx)
 }
 
 // Stop interrompe os laços e aguarda o encerramento, gravando o lote pendente.
@@ -352,6 +360,67 @@ func (c *Collector) pruneLoop(ctx context.Context) {
 	}
 }
 
+// qualityLoop avalia periodicamente a qualidade atual do link.
+//
+// A avaliação é feita aqui, e não a cada consulta do dashboard, para que a
+// histerese seja aplicada de forma uniforme no tempo, independente de quando
+// o painel pede o estado.
+func (c *Collector) qualityLoop(ctx context.Context) {
+	defer c.wg.Done()
+
+	interval := c.config().PingInterval.Std()
+	if interval <= 0 {
+		interval = time.Second
+	}
+	if interval > 5*time.Second {
+		interval = 5 * time.Second
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	c.evaluateQuality(time.Now())
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			c.evaluateQuality(now)
+		}
+	}
+}
+
+// evaluateQuality recalcula a classificação da qualidade a partir da janela
+// móvel de medições válidas dos destinos externos e atualiza o estado estável.
+//
+// Somente a janela recente determina a qualidade atual: o acumulado de toda a
+// execução permanece no histórico, mas não penaliza o estado exibido.
+func (c *Collector) evaluateQuality(now time.Time) {
+	cfg := c.config()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	cutoff := now.Add(-cfg.Quality.Window.Std())
+	summaries := make([]metrics.Summary, 0, len(c.targets))
+	for _, t := range c.targets {
+		if t.cfg.Kind != config.KindExternal {
+			continue
+		}
+		samples := t.ring.Since(cutoff)
+		if len(samples) == 0 {
+			continue
+		}
+		summaries = append(summaries, metrics.Summarize(samples))
+	}
+
+	window := metrics.Merge(summaries...)
+	raw := status.ClassifyWindow(window, cfg.Thresholds, cfg.Quality.MinSamples)
+
+	c.windowSummary = window
+	c.steady.Observe(raw, now, cfg.Quality.DegradeAfter.Std(), cfg.Quality.RecoverAfter.Std())
+}
+
 // TargetView é a visão do estado atual de um destino.
 type TargetView struct {
 	Name          string            `json:"name"`
@@ -373,25 +442,41 @@ type Snapshot struct {
 	StartedAt  time.Time        `json:"started_at"`
 	UptimeSecs int64            `json:"uptime_seconds"`
 	WAN        incidents.Status `json:"wan"`
-	External   metrics.Summary  `json:"external_summary"`
-	Targets    []TargetView     `json:"targets"`
+	// External é o resumo dos destinos externos na janela em memória completa
+	// (LiveWindow). Serve de base para a disponibilidade recente.
+	External metrics.Summary `json:"external_summary"`
+	// QualityWindow é o resumo da janela móvel de qualidade (últimos segundos
+	// de medições válidas dos destinos externos). É a base dos indicadores
+	// atuais de latência, jitter e perda exibidos no painel.
+	QualityWindow metrics.Summary `json:"quality_window"`
+	// QualityWindowSecs é a duração da janela móvel, em segundos.
+	QualityWindowSecs int `json:"quality_window_seconds"`
+	// Stable é a classificação estável da qualidade (com histerese) usada
+	// pelos indicadores e pelo estado geral.
+	Stable  status.Quality `json:"quality_stable"`
+	Targets []TargetView   `json:"targets"`
 }
 
 // Snapshot devolve o estado atual de todos os destinos.
 //
-// External contém o resumo agregado apenas dos destinos externos, que é a
-// base para avaliar a qualidade da WAN. O gateway é reportado separadamente
-// como um destino comum, sem influenciar esse agregado.
+// External contém o resumo agregado dos destinos externos na janela em memória
+// completa, usado para a disponibilidade recente; QualityWindow traz o resumo
+// da janela móvel de qualidade e Stable a classificação estável derivada dela.
+// O gateway é reportado separadamente como um destino comum, sem influenciar
+// esses agregados.
 func (c *Collector) Snapshot() Snapshot {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	snap := Snapshot{
-		Now:        time.Now(),
-		StartedAt:  c.startedAt,
-		UptimeSecs: int64(time.Since(c.startedAt).Seconds()),
-		WAN:        c.tracker.Status(),
-		Targets:    make([]TargetView, 0, len(c.targets)),
+		Now:               time.Now(),
+		StartedAt:         c.startedAt,
+		UptimeSecs:        int64(time.Since(c.startedAt).Seconds()),
+		WAN:               c.tracker.Status(),
+		QualityWindow:     c.windowSummary,
+		QualityWindowSecs: int(c.cfg.Quality.Window.Std().Seconds()),
+		Stable:            c.steady.Current(),
+		Targets:           make([]TargetView, 0, len(c.targets)),
 	}
 
 	externalSummaries := make([]metrics.Summary, 0, len(c.targets))

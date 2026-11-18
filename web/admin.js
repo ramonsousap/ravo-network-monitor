@@ -135,6 +135,11 @@ function fillSettingsForm(s) {
   el("f-loss-good").value = s.thresholds.loss_percent.good;
   el("f-loss-unstable").value = s.thresholds.loss_percent.unstable;
 
+  el("f-quality-window").value = s.quality.window;
+  el("f-quality-min-samples").value = s.quality.min_samples;
+  el("f-quality-degrade-after").value = s.quality.degrade_after;
+  el("f-quality-recover-after").value = s.quality.recover_after;
+
   el("f-confirm-failures").value = s.incident_policy.confirm_failures;
   el("f-wan-quorum").value = s.incident_policy.wan_quorum;
   el("f-recover-successes").value = s.incident_policy.recover_successes;
@@ -168,6 +173,12 @@ function readSettingsForm() {
         good: num("f-loss-good"),
         unstable: num("f-loss-unstable"),
       },
+    },
+    quality: {
+      window: text("f-quality-window"),
+      min_samples: num("f-quality-min-samples"),
+      degrade_after: text("f-quality-degrade-after"),
+      recover_after: text("f-quality-recover-after"),
     },
     incident_policy: {
       confirm_failures: num("f-confirm-failures"),

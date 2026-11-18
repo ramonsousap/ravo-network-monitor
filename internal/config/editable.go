@@ -28,6 +28,7 @@ type Editable struct {
 	RawRetention      Duration       `json:"raw_retention"`
 	IncidentRetention Duration       `json:"incident_retention"`
 	Thresholds        Thresholds     `json:"thresholds"`
+	Quality           QualityConfig  `json:"quality"`
 	IncidentPolicy    IncidentPolicy `json:"incident_policy"`
 	Dashboard         Dashboard      `json:"dashboard"`
 }
@@ -43,6 +44,7 @@ func (c *Config) Editable() Editable {
 		RawRetention:      c.RawRetention,
 		IncidentRetention: c.IncidentRetention,
 		Thresholds:        c.Thresholds,
+		Quality:           c.Quality,
 		IncidentPolicy:    c.IncidentPolicy,
 		Dashboard:         c.Dashboard,
 	}
@@ -62,6 +64,7 @@ func (c *Config) ApplyEditable(e Editable) error {
 	next.RawRetention = e.RawRetention
 	next.IncidentRetention = e.IncidentRetention
 	next.Thresholds = e.Thresholds
+	next.Quality = e.Quality
 	next.IncidentPolicy = e.IncidentPolicy
 	next.Dashboard = e.Dashboard
 

@@ -18,6 +18,7 @@ import (
 	"ravo-monitor/internal/metrics"
 	"ravo-monitor/internal/monitor"
 	"ravo-monitor/internal/settings"
+	"ravo-monitor/internal/status"
 	"ravo-monitor/internal/waninfo"
 )
 
@@ -78,9 +79,18 @@ func newTestServerWithOrigin(t *testing.T, origin WANOrigin) (*Server, *database
 		t.Fatalf("criando administrador de teste: %v", err)
 	}
 
+	summary := metrics.Summary{Sent: 3, Received: 3, HasData: true, AvgMs: 12.5, MinMs: 10, MaxMs: 15}
 	snapshot := monitor.Snapshot{
-		Now:      time.Now(),
-		External: metrics.Summary{Sent: 3, Received: 3, HasData: true, AvgMs: 12.5, MinMs: 10, MaxMs: 15},
+		Now:               time.Now(),
+		External:          summary,
+		QualityWindow:     summary,
+		QualityWindowSecs: 60,
+		Stable: status.Quality{
+			Latency: status.LevelExcellent,
+			Jitter:  status.LevelExcellent,
+			Loss:    status.LevelExcellent,
+			Overall: status.LevelExcellent,
+		},
 		Targets: []monitor.TargetView{
 			{Name: "Cloudflare", Address: "1.1.1.1", Kind: config.KindExternal, Online: true, LastRTTMs: 12.5},
 		},

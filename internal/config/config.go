@@ -81,6 +81,18 @@ const DefaultServiceTimeout = 10 * time.Second
 // DefaultServiceStatus é o código HTTP esperado por padrão em serviços web.
 const DefaultServiceStatus = 200
 
+// Valores padrão da avaliação da qualidade atual.
+const (
+	// DefaultQualityWindow é a janela móvel usada para medir a qualidade.
+	DefaultQualityWindow = 60 * time.Second
+	// DefaultQualityMinSamples é o mínimo de medições para classificar.
+	DefaultQualityMinSamples = 10
+	// DefaultQualityDegradeAfter é o tempo de evidência para piorar o estado.
+	DefaultQualityDegradeAfter = 20 * time.Second
+	// DefaultQualityRecoverAfter é o tempo de estabilidade para melhorar.
+	DefaultQualityRecoverAfter = 60 * time.Second
+)
+
 // normalizeService aplica os valores padrão a um serviço incompleto.
 func normalizeService(s Service) Service {
 	s.Name = strings.TrimSpace(s.Name)
@@ -149,6 +161,25 @@ type Thresholds struct {
 	LossPercent Tier `json:"loss_percent"`
 }
 
+// QualityConfig reúne os parâmetros da avaliação da qualidade atual do link.
+//
+// A qualidade é avaliada sobre uma janela móvel recente, e não sobre a última
+// medição nem sobre o acumulado de toda a execução. A transição de estado
+// possui histerese: piorar exige evidência consistente durante DegradeAfter e
+// melhorar exige estabilidade durante RecoverAfter.
+type QualityConfig struct {
+	// Window é a janela móvel usada para avaliar a qualidade atual.
+	Window Duration `json:"window"`
+	// MinSamples é a quantidade mínima de medições na janela para classificar.
+	// Abaixo disso, a qualidade é reportada como "sem dados".
+	MinSamples int `json:"min_samples"`
+	// DegradeAfter é o tempo mínimo com evidência de piora para rebaixar o
+	// estado exibido.
+	DegradeAfter Duration `json:"degrade_after"`
+	// RecoverAfter é o tempo mínimo de estabilidade para elevar o estado.
+	RecoverAfter Duration `json:"recover_after"`
+}
+
 // IncidentPolicy define quando uma falha passa a ser considerada um incidente.
 type IncidentPolicy struct {
 	// ConfirmFailures é a quantidade de falhas consecutivas de um destino
@@ -211,6 +242,8 @@ type Config struct {
 
 	// Thresholds são os limiares de classificação de qualidade.
 	Thresholds Thresholds `json:"thresholds"`
+	// Quality define como a qualidade atual do link é avaliada.
+	Quality QualityConfig `json:"quality"`
 	// IncidentPolicy define quando um incidente é aberto e encerrado.
 	IncidentPolicy IncidentPolicy `json:"incident_policy"`
 	// Dashboard controla os intervalos de atualização da interface.
@@ -251,9 +284,15 @@ func Default() *Config {
 		Timezone:    DefaultTimezone,
 
 		Thresholds: Thresholds{
-			LatencyMs:   Tier{Excellent: 30, Good: 80, Unstable: 150},
-			JitterMs:    Tier{Excellent: 5, Good: 20, Unstable: 50},
-			LossPercent: Tier{Excellent: 0, Good: 1, Unstable: 5},
+			LatencyMs:   Tier{Excellent: 50, Good: 100, Unstable: 180},
+			JitterMs:    Tier{Excellent: 10, Good: 30, Unstable: 60},
+			LossPercent: Tier{Excellent: 0.5, Good: 1, Unstable: 3},
+		},
+		Quality: QualityConfig{
+			Window:       Duration(DefaultQualityWindow),
+			MinSamples:   DefaultQualityMinSamples,
+			DegradeAfter: Duration(DefaultQualityDegradeAfter),
+			RecoverAfter: Duration(DefaultQualityRecoverAfter),
 		},
 		IncidentPolicy: IncidentPolicy{
 			ConfirmFailures:  3,
@@ -307,6 +346,18 @@ func (c *Config) normalize() {
 	}
 	if c.Timezone == "" {
 		c.Timezone = DefaultTimezone
+	}
+	if c.Quality.Window <= 0 {
+		c.Quality.Window = Duration(DefaultQualityWindow)
+	}
+	if c.Quality.MinSamples < 1 {
+		c.Quality.MinSamples = DefaultQualityMinSamples
+	}
+	if c.Quality.DegradeAfter <= 0 {
+		c.Quality.DegradeAfter = Duration(DefaultQualityDegradeAfter)
+	}
+	if c.Quality.RecoverAfter <= 0 {
+		c.Quality.RecoverAfter = Duration(DefaultQualityRecoverAfter)
 	}
 	for i := range c.Targets {
 		if c.Targets[i].Kind == "" {
@@ -369,6 +420,22 @@ func (c *Config) Validate() error {
 	}
 	if err := validateTier("perda de pacotes", c.Thresholds.LossPercent, true, 100); err != nil {
 		return err
+	}
+
+	if c.Quality.Window <= 0 {
+		return errors.New("config: quality.window deve ser maior que zero")
+	}
+	if c.Quality.Window > c.LiveWindow {
+		return errors.New("config: quality.window não pode exceder live_window")
+	}
+	if c.Quality.MinSamples < 1 {
+		return errors.New("config: quality.min_samples deve ser pelo menos 1")
+	}
+	if c.Quality.DegradeAfter <= 0 {
+		return errors.New("config: quality.degrade_after deve ser maior que zero")
+	}
+	if c.Quality.RecoverAfter <= 0 {
+		return errors.New("config: quality.recover_after deve ser maior que zero")
 	}
 
 	if c.IncidentPolicy.ConfirmFailures < 1 {

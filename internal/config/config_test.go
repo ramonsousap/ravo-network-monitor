@@ -33,6 +33,50 @@ func TestLoadDefaultsWithoutFile(t *testing.T) {
 	if cfg.Targets[3].Kind != KindGateway {
 		t.Fatalf("o último destino padrão deveria ser o gateway, obtido %q", cfg.Targets[3].Kind)
 	}
+	if cfg.Quality.Window.Std() != DefaultQualityWindow {
+		t.Fatalf("quality.window padrão incorreto: %v", cfg.Quality.Window.Std())
+	}
+	if cfg.Quality.MinSamples != DefaultQualityMinSamples {
+		t.Fatalf("quality.min_samples padrão incorreto: %d", cfg.Quality.MinSamples)
+	}
+	if cfg.Thresholds.LatencyMs != (Tier{Excellent: 50, Good: 100, Unstable: 180}) {
+		t.Fatalf("limiares de latência padrão incorretos: %+v", cfg.Thresholds.LatencyMs)
+	}
+	if cfg.Thresholds.LossPercent != (Tier{Excellent: 0.5, Good: 1, Unstable: 3}) {
+		t.Fatalf("limiares de perda padrão incorretos: %+v", cfg.Thresholds.LossPercent)
+	}
+}
+
+func TestLoadKeepsQualityDefaultsWhenOmitted(t *testing.T) {
+	// Arquivos de configuração antigos, sem o bloco "quality", continuam
+	// válidos e recebem os valores padrão.
+	path := writeConfig(t, `{
+		"thresholds": {
+			"latency_ms": { "excellent": 50, "good": 100, "unstable": 180 }
+		}
+	}`)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Quality.Window.Std() != DefaultQualityWindow {
+		t.Fatalf("quality.window deve assumir o padrão: %v", cfg.Quality.Window.Std())
+	}
+	if cfg.Quality.RecoverAfter.Std() != DefaultQualityRecoverAfter {
+		t.Fatalf("quality.recover_after deve assumir o padrão: %v", cfg.Quality.RecoverAfter.Std())
+	}
+}
+
+func TestQualityWindowCannotExceedLiveWindow(t *testing.T) {
+	path := writeConfig(t, `{
+		"live_window": "30s",
+		"quality": { "window": "1m" }
+	}`)
+
+	if _, err := Load(path); err == nil {
+		t.Fatal("esperado erro quando quality.window excede live_window")
+	}
 }
 
 func TestLoadFileOverridesAndKeepsDefaults(t *testing.T) {

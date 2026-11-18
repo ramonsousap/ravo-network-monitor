@@ -2,6 +2,7 @@ package status
 
 import (
 	"testing"
+	"time"
 
 	"ravo-monitor/internal/config"
 	"ravo-monitor/internal/metrics"
@@ -64,27 +65,104 @@ func TestClassifySummary(t *testing.T) {
 	}
 }
 
-func TestOverallState(t *testing.T) {
-	th := testThresholds()
-
+func TestStateFor(t *testing.T) {
 	cases := []struct {
 		name    string
-		s       metrics.Summary
+		q       Quality
 		wanDown bool
 		want    State
 	}{
-		{"sem dados", metrics.Summary{}, false, StateNoData},
-		{"saudável", metrics.Summary{HasData: true, Sent: 10, Received: 10, AvgMs: 12, JitterMs: 1}, false, StateOnline},
-		{"degradado", metrics.Summary{HasData: true, Sent: 10, Received: 10, AvgMs: 200, JitterMs: 80}, false, StateInstability},
-		{"wan confirmada offline", metrics.Summary{HasData: true, Sent: 10, Received: 10, AvgMs: 12}, true, StateOffline},
+		{"sem classificação", Quality{}, false, StateNoData},
+		{"saudável", Quality{LevelExcellent, LevelExcellent, LevelExcellent, LevelExcellent}, false, StateOnline},
+		{"bom", Quality{LevelGood, LevelGood, LevelGood, LevelGood}, false, StateOnline},
+		{"instável", Quality{LevelUnstable, LevelGood, LevelGood, LevelUnstable}, false, StateInstability},
+		{"degradado", Quality{LevelBad, LevelBad, LevelBad, LevelBad}, false, StateInstability},
+		{"wan confirmada offline ignora a qualidade", Quality{LevelExcellent, LevelExcellent, LevelExcellent, LevelExcellent}, true, StateOffline},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := OverallState(tc.s, tc.wanDown, th); got != tc.want {
-				t.Fatalf("OverallState = %q, esperado %q", got, tc.want)
+			if got := StateFor(tc.q, tc.wanDown); got != tc.want {
+				t.Fatalf("StateFor = %q, esperado %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestClassifyWindowRequiresMinSamples(t *testing.T) {
+	th := testThresholds()
+	s := metrics.Summary{HasData: true, Sent: 5, Received: 5, AvgMs: 10, JitterMs: 1}
+
+	if got := ClassifyWindow(s, th, 10); got.Overall != LevelNoData {
+		t.Fatalf("com poucas amostras = %+v, esperado sem dados", got)
+	}
+	if got := ClassifyWindow(s, th, 5); got.Overall != LevelExcellent {
+		t.Fatalf("com amostras suficientes = %+v, esperado excelente", got)
+	}
+	// Sem mínimo configurado, a classificação normal é aplicada.
+	if got := ClassifyWindow(s, th, 0); got.Overall != LevelExcellent {
+		t.Fatalf("sem mínimo = %+v, esperado excelente", got)
+	}
+}
+
+func TestSteadyHysteresis(t *testing.T) {
+	base := time.Unix(0, 0)
+	const degrade, recover = 20 * time.Second, 60 * time.Second
+
+	excellent := Quality{LevelExcellent, LevelExcellent, LevelExcellent, LevelExcellent}
+	unstable := Quality{LevelUnstable, LevelUnstable, LevelUnstable, LevelUnstable}
+
+	var s Steady
+	if got := s.Observe(excellent, base, degrade, recover); got != excellent {
+		t.Fatalf("estado inicial = %+v, esperado %+v", got, excellent)
+	}
+
+	// Uma única janela pior não rebaixa de imediato.
+	if got := s.Observe(unstable, base.Add(time.Second), degrade, recover); got != excellent {
+		t.Fatalf("piora isolada rebaixou o estado: %+v", got)
+	}
+	// Evidência mantida por menos que o tempo exigido também não rebaixa.
+	if got := s.Observe(unstable, base.Add(10*time.Second), degrade, recover); got != excellent {
+		t.Fatalf("evidência insuficiente rebaixou o estado: %+v", got)
+	}
+	// Persistindo pelo tempo de degradação, o estado é rebaixado.
+	if got := s.Observe(unstable, base.Add(21*time.Second), degrade, recover); got != unstable {
+		t.Fatalf("piora persistente não rebaixou o estado: %+v", got)
+	}
+
+	// A recuperação exige estabilidade pelo tempo configurado.
+	if got := s.Observe(excellent, base.Add(30*time.Second), degrade, recover); got != unstable {
+		t.Fatalf("recuperação imediata não deveria ocorrer: %+v", got)
+	}
+	if got := s.Observe(excellent, base.Add(60*time.Second), degrade, recover); got != unstable {
+		t.Fatalf("recuperação antes do tempo não deveria ocorrer: %+v", got)
+	}
+	if got := s.Observe(excellent, base.Add(91*time.Second), degrade, recover); got != excellent {
+		t.Fatalf("recuperação estável não ocorreu: %+v", got)
+	}
+}
+
+func TestSteadyOfflineAppliesImmediately(t *testing.T) {
+	base := time.Unix(0, 0)
+	excellent := Quality{LevelExcellent, LevelExcellent, LevelExcellent, LevelExcellent}
+	// Janela inteira sem respostas: evidência forte de queda.
+	offline := Quality{LevelNoData, LevelNoData, LevelBad, LevelOffline}
+
+	var s Steady
+	s.Observe(excellent, base, 20*time.Second, 60*time.Second)
+	if got := s.Observe(offline, base.Add(time.Second), 20*time.Second, 60*time.Second); got != offline {
+		t.Fatalf("janela sem respostas deveria aplicar de imediato: %+v", got)
+	}
+}
+
+func TestSteadyIgnoresEmptyWindow(t *testing.T) {
+	base := time.Unix(0, 0)
+	excellent := Quality{LevelExcellent, LevelExcellent, LevelExcellent, LevelExcellent}
+
+	var s Steady
+	s.Observe(excellent, base, 20*time.Second, 60*time.Second)
+	if got := s.Observe(noData(), base.Add(time.Minute), 20*time.Second, 60*time.Second); got != excellent {
+		t.Fatalf("janela sem dados não deveria alterar o estado: %+v", got)
 	}
 }
 

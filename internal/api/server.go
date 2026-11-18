@@ -166,7 +166,10 @@ func (s *Server) buildCurrent(snap monitor.Snapshot, now time.Time) currentRespo
 		origin = s.origin.Snapshot()
 	}
 
-	q := status.Classify(snap.External, cfg.Thresholds)
+	// A classificação exibida é a estável (com histerese), calculada pelo
+	// coletor sobre a janela móvel. Os indicadores individuais e o estado geral
+	// derivam dela, permanecendo coerentes entre si.
+	q := snap.Stable
 
 	avail := availabilityView{
 		WANDown:           snap.WAN.WANDown,
@@ -197,7 +200,7 @@ func (s *Server) buildCurrent(snap monitor.Snapshot, now time.Time) currentRespo
 
 	return currentResponse{
 		Snapshot: snap,
-		State:    status.OverallState(snap.External, snap.WAN.WANDown, cfg.Thresholds),
+		State:    status.StateFor(q, snap.WAN.WANDown),
 		Quality: qualityView{
 			Latency: q.Latency,
 			Jitter:  q.Jitter,
