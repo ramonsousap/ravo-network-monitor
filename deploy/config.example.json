@@ -1,0 +1,45 @@
+{
+  "listen_addr": ":8080",
+  "database_path": "ravo.db",
+
+  "targets": [
+    { "name": "Cloudflare", "address": "1.1.1.1", "kind": "external" },
+    { "name": "Google", "address": "8.8.8.8", "kind": "external" },
+    { "name": "Quad9", "address": "9.9.9.9", "kind": "external" },
+    { "name": "Gateway", "address": "192.168.90.1", "kind": "gateway" }
+  ],
+
+  "ping_interval": "1s",
+  "ping_timeout": "1s",
+
+  "live_window": "15m",
+  "raw_retention": "1h",
+
+  "write_batch_size": 200,
+  "write_flush_interval": "1s",
+  "prune_interval": "10m",
+  "history_max_points": 600,
+
+  "incident_retention": "720h",
+
+  "company_name": "RAVO",
+  "portal_name": "RAVO NETWORK MONITOR",
+  "timezone": "America/Sao_Paulo",
+
+  "thresholds": {
+    "latency_ms": { "excellent": 30, "good": 80, "unstable": 150 },
+    "jitter_ms": { "excellent": 5, "good": 20, "unstable": 50 },
+    "loss_percent": { "excellent": 0, "good": 1, "unstable": 5 }
+  },
+
+  "incident_policy": {
+    "confirm_failures": 3,
+    "wan_quorum": 2,
+    "recover_successes": 2
+  },
+
+  "dashboard": {
+    "refresh_cards": "3s",
+    "refresh_charts": "15s"
+  }
+}

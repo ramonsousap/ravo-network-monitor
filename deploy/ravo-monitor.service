@@ -1,0 +1,49 @@
+[Unit]
+Description=RAVO NETWORK MONITOR
+Documentation=file:/opt/ravo-monitor/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ravo
+Group=ravo
+WorkingDirectory=/var/lib/ravo-monitor
+ExecStart=/opt/ravo-monitor/ravo-monitor -config /etc/ravo-monitor/config.json
+
+Restart=always
+RestartSec=5
+
+# O ping ICMP abre um socket cru ("ip4:icmp"), que no Linux exige CAP_NET_RAW.
+# A permissão vem por ambient capabilities, sem executar o serviço como root.
+# O conjunto de capabilities fica reduzido apenas a essa.
+#
+# NoNewPrivileges=yes não é definido: as capabilities acima chegam ao processo
+# pelo conjunto ambiente, e o conjunto de privilégios já está reduzido ao
+# mínimo necessário.
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+
+# Proteções do serviço.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# O banco SQLite vive no diretório de dados, o único caminho com escrita.
+ReadWritePaths=/var/lib/ravo-monitor
+
+UMask=0027
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

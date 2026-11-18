@@ -1,0 +1,14 @@
+# Binários compilados
+/ravo-monitor
+/ravo-monitor.exe
+*.exe
+/dist/
+
+# Banco de dados local de desenvolvimento
+*.db
+*.db-shm
+*.db-wal
+
+# Pastas locais de ferramentas
+/.screenshots/
+/.trae-html-share-packages/

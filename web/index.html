@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>RAVO NETWORK MONITOR</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-mode="basic">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div class="brand-text">
+        <h1 id="portal-name">RAVO NETWORK MONITOR</h1>
+        <p id="company-name" class="muted">RAVO</p>
+      </div>
+    </div>
+    <div class="mode-switch" id="mode-switch" role="group" aria-label="Modo de visualização">
+      <button type="button" data-mode="basic">Básico</button>
+      <button type="button" data-mode="advanced">Avançado</button>
+    </div>
+    <div class="topbar-meta">
+      <span class="muted">Última atualização</span>
+      <strong id="last-update">—</strong>
+    </div>
+  </header>
+
+  <main>
+    <section class="status-panel" id="status-panel" data-state="SEM DADOS">
+      <span class="status-dot" aria-hidden="true"></span>
+      <div class="status-text">
+        <strong id="state-label">SEM DADOS</strong>
+        <span id="state-detail" class="muted">aguardando medições</span>
+      </div>
+      <dl class="status-facts" data-advanced>
+        <div>
+          <dt>Tempo no ar</dt>
+          <dd id="uptime">—</dd>
+        </div>
+        <div>
+          <dt>Desde a última interrupção</dt>
+          <dd id="since-outage">—</dd>
+        </div>
+        <div>
+          <dt>Disponibilidade</dt>
+          <dd id="availability">—</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="block wan-origin" id="wan-origin-block">
+      <div class="block-header">
+        <h2>Operadora da conexão</h2>
+        <div class="wan-origin-actions">
+          <span class="badge" id="wan-origin-status" data-level="no_data">Consultando</span>
+          <button type="button" class="wan-origin-refresh" id="wan-origin-refresh">Atualizar agora</button>
+        </div>
+      </div>
+      <div class="wan-origin-summary">
+        <strong id="wan-origin-isp">Identificando operadora...</strong>
+        <code id="wan-origin-ip">IP público: —</code>
+      </div>
+      <p class="muted wan-origin-note" id="wan-origin-note">
+        Identificação da rota de saída atual, atualizada a cada 5 minutos.
+      </p>
+      <dl class="status-facts wan-origin-details" data-advanced>
+        <div>
+          <dt>Organização da rede</dt>
+          <dd id="wan-origin-org">—</dd>
+        </div>
+        <div>
+          <dt>ASN</dt>
+          <dd id="wan-origin-asn">—</dd>
+        </div>
+        <div>
+          <dt>Última consulta</dt>
+          <dd id="wan-origin-checked">—</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="cards" id="cards" data-advanced>
+      <article class="card" id="card-latency">
+        <header>
+          <h2>Latência</h2>
+          <span class="badge" id="badge-latency">sem dados</span>
+        </header>
+        <p class="card-value"><span id="latency-value">—</span><small>ms</small></p>
+        <dl class="card-facts">
+          <div><dt>Atual</dt><dd id="latency-current">—</dd></div>
+          <div><dt>Mínima</dt><dd id="latency-min">—</dd></div>
+          <div><dt>Máxima</dt><dd id="latency-max">—</dd></div>
+        </dl>
+      </article>
+
+      <article class="card" id="card-jitter">
+        <header>
+          <h2>Jitter</h2>
+          <span class="badge" id="badge-jitter">sem dados</span>
+        </header>
+        <p class="card-value"><span id="jitter-value">—</span><small>ms</small></p>
+        <p class="card-note muted">Variação média entre respostas consecutivas.</p>
+      </article>
+
+      <article class="card" id="card-loss">
+        <header>
+          <h2>Perda de pacotes</h2>
+          <span class="badge" id="badge-loss">sem dados</span>
+        </header>
+        <p class="card-value"><span id="loss-value">—</span><small>%</small></p>
+        <dl class="card-facts">
+          <div><dt>Enviados</dt><dd id="loss-sent">—</dd></div>
+          <div><dt>Recebidos</dt><dd id="loss-received">—</dd></div>
+          <div><dt>Perdidos</dt><dd id="loss-lost">—</dd></div>
+        </dl>
+      </article>
+
+      <article class="card" id="card-availability">
+        <header>
+          <h2>Disponibilidade</h2>
+          <span class="badge" id="badge-availability">sem dados</span>
+        </header>
+        <p class="card-value"><span id="availability-value">—</span><small>%</small></p>
+        <p class="card-note muted" id="availability-note">Janela recente de medições.</p>
+      </article>
+    </section>
+
+    <section class="block" id="services-block">
+      <div class="block-header">
+        <h2>Serviços monitorados</h2>
+        <span class="muted" id="services-note">Ferramentas e sites verificados continuamente.</span>
+      </div>
+      <div class="service-grid" id="services-grid">
+        <p class="empty">sem serviços cadastrados</p>
+      </div>
+    </section>
+
+    <section class="block" data-advanced>
+      <div class="block-header">
+        <h2>Latência ao longo do tempo</h2>
+        <div class="ranges" id="range-selector" role="group" aria-label="Período do gráfico">
+          <button type="button" data-range="15m">15m</button>
+          <button type="button" data-range="1h" class="active">1h</button>
+          <button type="button" data-range="6h">6h</button>
+          <button type="button" data-range="24h">24h</button>
+          <button type="button" data-range="7d">7d</button>
+        </div>
+      </div>
+      <div class="chart" id="latency-chart"></div>
+      <p class="muted chart-note" id="latency-note"></p>
+    </section>
+
+    <section class="block" data-advanced>
+      <div class="block-header">
+        <h2>Perda de pacotes</h2>
+        <span class="muted" id="loss-window">—</span>
+      </div>
+      <div class="chart" id="loss-chart"></div>
+      <p class="muted chart-note" id="loss-note"></p>
+    </section>
+
+    <section class="block" data-advanced>
+      <div class="block-header">
+        <h2>Destinos monitorados</h2>
+        <span class="muted">Os destinos externos definem a qualidade da WAN.</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Destino</th>
+              <th>Endereço</th>
+              <th>Papel</th>
+              <th>Situação</th>
+              <th class="num">Último RTT</th>
+              <th class="num">Média</th>
+              <th class="num">Jitter</th>
+              <th class="num">Perda</th>
+            </tr>
+          </thead>
+          <tbody id="targets-body">
+            <tr><td colspan="8" class="empty">sem dados</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="block" data-advanced>
+      <div class="block-header">
+        <h2>Histórico de incidentes</h2>
+        <span class="muted" id="incidents-window">—</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Início</th>
+              <th>Fim</th>
+              <th class="num">Duração</th>
+              <th>Situação</th>
+            </tr>
+          </thead>
+          <tbody id="incidents-body">
+            <tr><td colspan="4" class="empty">sem dados</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted chart-note" id="incidents-note"></p>
+    </section>
+  </main>
+
+  <footer>
+    <span class="muted" id="footer-text">RAVO NETWORK MONITOR</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

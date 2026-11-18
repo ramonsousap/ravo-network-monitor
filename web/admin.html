@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Administração</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    /* Complementos da área administrativa: formulários, abas e avisos.
+       Reaproveita as variáveis de identidade visual de styles.css. */
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+
+    .group-title {
+      grid-column: 1 / -1;
+      margin: 6px 0 0;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .field input,
+    .field select {
+      font: inherit;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text);
+    }
+
+    .field input:focus,
+    .field select:focus {
+      outline: none;
+      border-color: var(--green);
+      box-shadow: 0 0 0 3px var(--green-soft);
+    }
+
+    .field .hint {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .btn {
+      font: inherit;
+      font-size: 13px;
+      padding: 9px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      border-color: var(--green-strong);
+    }
+
+    .btn-primary {
+      background: linear-gradient(140deg, var(--green), var(--green-strong));
+      border-color: transparent;
+      color: #04150c;
+      font-weight: 600;
+    }
+
+    .btn-danger {
+      color: var(--red);
+      border-color: rgba(239, 83, 80, 0.4);
+    }
+
+    .btn-small {
+      font-size: 12px;
+      padding: 5px 10px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .tabs button {
+      font: inherit;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .tabs button:hover {
+      color: var(--text);
+      border-color: var(--green-strong);
+    }
+
+    .tabs button.active {
+      background: var(--green-soft);
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .auth-card {
+      max-width: 420px;
+      margin: 5vh auto 0;
+      width: 100%;
+    }
+
+    .auth-card form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .error-text {
+      margin: 0;
+      font-size: 13px;
+      color: var(--red);
+      min-height: 18px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      padding: 10px 20px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-alt);
+      font-size: 13px;
+      z-index: 20;
+      max-width: 90vw;
+    }
+
+    .toast[data-kind="ok"] {
+      border-color: rgba(0, 239, 112, 0.5);
+      color: var(--green);
+    }
+
+    .toast[data-kind="error"] {
+      border-color: rgba(239, 83, 80, 0.5);
+      color: var(--red);
+    }
+
+    .row-actions {
+      display: flex;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" style="text-decoration:none;color:inherit">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div class="brand-text">
+        <h1 id="admin-portal-name">RAVO NETWORK MONITOR</h1>
+        <p class="muted"><span id="admin-company-name">RAVO</span> · Administração</p>
+      </div>
+    </a>
+    <div class="topbar-meta" id="session-meta" hidden>
+      <span class="muted">Sessão</span>
+      <strong id="session-user">—</strong>
+      <div class="actions" style="margin-top:6px">
+        <a class="btn btn-small" href="/">Dashboard</a>
+        <button type="button" class="btn btn-small btn-danger" id="btn-logout">Sair</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="block auth-card" id="login-view" hidden>
+      <div class="block-header">
+        <h2>Acesso administrativo</h2>
+      </div>
+      <form id="login-form" autocomplete="on">
+        <div class="field">
+          <label for="login-user">Usuário</label>
+          <input id="login-user" name="username" type="text" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="login-password">Senha</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <p class="error-text" id="login-error"></p>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="login-submit">Entrar</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="app-view" hidden>
+      <nav class="tabs" id="tabs" role="tablist" style="margin-bottom:18px">
+        <button type="button" data-panel="panel-settings" class="active">Parâmetros</button>
+        <button type="button" data-panel="panel-targets">Destinos</button>
+        <button type="button" data-panel="panel-services">Serviços</button>
+        <button type="button" data-panel="panel-security">Segurança</button>
+      </nav>
+
+      <section class="block" id="panel-settings">
+        <div class="block-header">
+          <h2>Parâmetros de monitoramento</h2>
+          <span class="muted">Aplicados imediatamente, sem reiniciar o serviço.</span>
+        </div>
+        <form id="settings-form">
+          <div class="admin-grid">
+            <h3 class="group-title">Identificação</h3>
+            <div class="field">
+              <label for="f-company">Empresa</label>
+              <input id="f-company" type="text">
+            </div>
+            <div class="field">
+              <label for="f-portal">Nome do portal</label>
+              <input id="f-portal" type="text">
+            </div>
+            <div class="field">
+              <label for="f-timezone">Fuso horário</label>
+              <input id="f-timezone" type="text" list="tz-list" placeholder="America/Sao_Paulo">
+              <datalist id="tz-list">
+                <option value="America/Sao_Paulo"></option>
+                <option value="America/Manaus"></option>
+                <option value="America/Belem"></option>
+                <option value="America/Fortaleza"></option>
+                <option value="America/Recife"></option>
+                <option value="America/Cuiaba"></option>
+                <option value="America/Porto_Velho"></option>
+                <option value="America/Rio_Branco"></option>
+                <option value="America/Noronha"></option>
+                <option value="UTC"></option>
+              </datalist>
+              <span class="hint">Nome IANA, por exemplo America/Sao_Paulo.</span>
+            </div>
+
+            <h3 class="group-title">Coleta e retenção</h3>
+            <div class="field">
+              <label for="f-ping-interval">Intervalo entre medições</label>
+              <input id="f-ping-interval" type="text" placeholder="1s">
+              <span class="hint">Ex.: 1s, 500ms, 2s.</span>
+            </div>
+            <div class="field">
+              <label for="f-ping-timeout">Tempo limite por resposta</label>
+              <input id="f-ping-timeout" type="text" placeholder="1s">
+            </div>
+            <div class="field">
+              <label for="f-raw-retention">Retenção das medições brutas</label>
+              <input id="f-raw-retention" type="text" placeholder="1h">
+              <span class="hint">Ex.: 30m, 1h, 6h.</span>
+            </div>
+            <div class="field">
+              <label for="f-incident-retention">Retenção dos incidentes</label>
+              <input id="f-incident-retention" type="text" placeholder="720h">
+              <span class="hint">Ex.: 720h (30 dias).</span>
+            </div>
+
+            <h3 class="group-title">Atualização da interface</h3>
+            <div class="field">
+              <label for="f-refresh-cards">Intervalo dos indicadores</label>
+              <input id="f-refresh-cards" type="text" placeholder="3s">
+            </div>
+            <div class="field">
+              <label for="f-refresh-charts">Intervalo dos gráficos</label>
+              <input id="f-refresh-charts" type="text" placeholder="15s">
+            </div>
+
+            <h3 class="group-title">Limiares de qualidade — latência (ms)</h3>
+            <div class="field">
+              <label for="f-lat-excellent">Excelente até</label>
+              <input id="f-lat-excellent" type="number" min="0" step="0.1">
+            </div>
+            <div class="field">
+              <label for="f-lat-good">Bom até</label>
+              <input id="f-lat-good" type="number" min="0" step="0.1">
+            </div>
+            <div class="field">
+              <label for="f-lat-unstable">Instável até</label>
+              <input id="f-lat-unstable" type="number" min="0" step="0.1">
+            </div>
+
+            <h3 class="group-title">Limiares de qualidade — jitter (ms)</h3>
+            <div class="field">
+              <label for="f-jit-excellent">Excelente até</label>
+              <input id="f-jit-excellent" type="number" min="0" step="0.1">
+            </div>
+            <div class="field">
+              <label for="f-jit-good">Bom até</label>
+              <input id="f-jit-good" type="number" min="0" step="0.1">
+            </div>
+            <div class="field">
+              <label for="f-jit-unstable">Instável até</label>
+              <input id="f-jit-unstable" type="number" min="0" step="0.1">
+            </div>
+
+            <h3 class="group-title">Limiares de qualidade — perda de pacotes (%)</h3>
+            <div class="field">
+              <label for="f-loss-excellent">Excelente até</label>
+              <input id="f-loss-excellent" type="number" min="0" step="0.1">
+            </div>
+            <div class="field">
+              <label for="f-loss-good">Bom até</label>
+              <input id="f-loss-good" type="number" min="0" step="0.1">
+            </div>
+            <div class="field">
+              <label for="f-loss-unstable">Instável até</label>
+              <input id="f-loss-unstable" type="number" min="0" step="0.1">
+            </div>
+
+            <h3 class="group-title">Política de incidentes</h3>
+            <div class="field">
+              <label for="f-confirm-failures">Falhas para confirmar o destino</label>
+              <input id="f-confirm-failures" type="number" min="1" step="1">
+            </div>
+            <div class="field">
+              <label for="f-wan-quorum">Destinos externos em falha (quórum)</label>
+              <input id="f-wan-quorum" type="number" min="1" step="1">
+              <span class="hint">Quantidade simultânea que declara a WAN indisponível.</span>
+            </div>
+            <div class="field">
+              <label for="f-recover-successes">Sucessos para encerrar o incidente</label>
+              <input id="f-recover-successes" type="number" min="1" step="1">
+            </div>
+          </div>
+
+          <div class="actions" style="margin-top:16px">
+            <button type="submit" class="btn btn-primary" id="settings-submit">Salvar parâmetros</button>
+            <button type="button" class="btn" id="settings-reload">Recarregar</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="block" id="panel-targets" hidden>
+        <div class="block-header">
+          <h2>Destinos monitorados</h2>
+          <span class="muted">É necessário ao menos um destino externo; no máximo um gateway.</span>
+        </div>
+
+        <form id="target-form">
+          <div class="admin-grid">
+            <div class="field">
+              <label for="t-name">Nome</label>
+              <input id="t-name" type="text" required>
+            </div>
+            <div class="field">
+              <label for="t-address">Endereço IPv4</label>
+              <input id="t-address" type="text" placeholder="1.1.1.1" required>
+            </div>
+            <div class="field">
+              <label for="t-kind">Papel</label>
+              <select id="t-kind">
+                <option value="external">Externo (qualidade da WAN)</option>
+                <option value="gateway">Gateway LAN</option>
+              </select>
+            </div>
+          </div>
+          <div class="actions" style="margin-top:14px">
+            <button type="submit" class="btn btn-primary" id="target-submit">Adicionar destino</button>
+            <button type="button" class="btn" id="target-cancel" hidden>Cancelar edição</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Destino</th>
+                <th>Endereço</th>
+                <th>Papel</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="targets-body">
+              <tr><td colspan="4" class="empty">sem dados</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="block" id="panel-services" hidden>
+        <div class="block-header">
+          <h2>Serviços monitorados</h2>
+          <span class="muted">Sites, ferramentas e portas verificados separadamente; não afetam a qualidade da WAN.</span>
+        </div>
+
+        <form id="service-form">
+          <div class="admin-grid">
+            <div class="field">
+              <label for="s-name">Nome</label>
+              <input id="s-name" type="text" placeholder="SEFAZ" required>
+            </div>
+            <div class="field">
+              <label for="s-target">Endereço</label>
+              <input id="s-target" type="text" required>
+              <span class="hint" id="s-target-hint">Informe uma URL completa, ex.: https://www.google.com.</span>
+            </div>
+            <div class="field">
+              <label for="s-kind">Tipo de verificação</label>
+              <select id="s-kind">
+                <option value="https">HTTPS (site seguro)</option>
+                <option value="http">HTTP (site)</option>
+                <option value="icmp">Ping (ICMP)</option>
+                <option value="tcp">Porta TCP</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="s-interval">Intervalo de verificação</label>
+              <input id="s-interval" type="text" placeholder="60s">
+              <span class="hint">Ex.: 30s, 1m, 5m.</span>
+            </div>
+            <div class="field">
+              <label for="s-timeout">Tempo limite</label>
+              <input id="s-timeout" type="text" placeholder="10s">
+            </div>
+            <div class="field">
+              <label for="s-expect">Código HTTP esperado</label>
+              <input id="s-expect" type="number" min="0" max="599" step="1" placeholder="200">
+              <span class="hint">0 aceita qualquer resposta; usado apenas em HTTP/HTTPS.</span>
+            </div>
+            <div class="field">
+              <label for="s-enabled">Situação</label>
+              <select id="s-enabled">
+                <option value="true">Ativo</option>
+                <option value="false">Pausado</option>
+              </select>
+            </div>
+          </div>
+          <div class="actions" style="margin-top:14px">
+            <button type="submit" class="btn btn-primary" id="service-submit">Adicionar serviço</button>
+            <button type="button" class="btn" id="service-cancel" hidden>Cancelar edição</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Serviço</th>
+                <th>Endereço</th>
+                <th>Tipo</th>
+                <th>Intervalo</th>
+                <th>Situação</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="services-body">
+              <tr><td colspan="6" class="empty">sem dados</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="block" id="panel-security" hidden>
+        <div class="block-header">
+          <h2>Segurança</h2>
+          <span class="muted">As demais sessões abertas serão encerradas.</span>
+        </div>
+        <form id="password-form">
+          <div class="admin-grid">
+            <div class="field">
+              <label for="p-current">Senha atual</label>
+              <input id="p-current" type="password" autocomplete="current-password" required>
+            </div>
+            <div class="field">
+              <label for="p-new">Nova senha</label>
+              <input id="p-new" type="password" autocomplete="new-password" required>
+              <span class="hint">Mínimo de 10 caracteres.</span>
+            </div>
+            <div class="field">
+              <label for="p-confirm">Confirmar nova senha</label>
+              <input id="p-confirm" type="password" autocomplete="new-password" required>
+            </div>
+          </div>
+          <div class="actions" style="margin-top:16px">
+            <button type="submit" class="btn btn-primary">Alterar senha</button>
+          </div>
+        </form>
+      </section>
+    </section>
+
+    <p class="toast" id="toast" hidden></p>
+  </main>
+
+  <script src="/admin.js"></script>
+</body>
+</html>
