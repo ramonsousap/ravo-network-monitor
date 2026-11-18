@@ -9,8 +9,8 @@
     { "name": "Gateway", "address": "192.168.90.1", "kind": "gateway" }
   ],
 
-  "ping_interval": "1s",
-  "ping_timeout": "1s",
+  "ping_interval": "3s",
+  "ping_timeout": "2s",
 
   "live_window": "15m",
   "raw_retention": "1h",
@@ -29,7 +29,7 @@
   "thresholds": {
     "latency_ms": { "excellent": 50, "good": 100, "unstable": 180 },
     "jitter_ms": { "excellent": 10, "good": 30, "unstable": 60 },
-    "loss_percent": { "excellent": 0.5, "good": 1, "unstable": 3 }
+    "loss_percent": { "excellent": 2, "good": 3, "unstable": 5 }
   },
 
   "quality": {
@@ -42,7 +42,7 @@
   "incident_policy": {
     "confirm_failures": 3,
     "wan_quorum": 2,
-    "recover_successes": 2
+    "recover_successes": 3
   },
 
   "dashboard": {

@@ -169,6 +169,28 @@ ausentes assumem os valores padrão. O interpretador **rejeita campos
 desconhecidos**, ou seja, um nome escrito errado impede a inicialização — é
 proposital, para não dar a falsa impressão de que um parâmetro foi aplicado.
 
+### Valores padrão
+
+Os valores iniciais do projeto correspondem aos exibidos na área administrativa:
+
+| Parâmetro | Valor padrão |
+| --- | --- |
+| Intervalo entre medições | `3s` |
+| Tempo limite por resposta | `2s` |
+| Retenção das medições brutas | `1h` |
+| Retenção dos incidentes | `720h` (30 dias) |
+| Atualização dos indicadores | `3s` |
+| Atualização dos gráficos | `15s` |
+| Limiares de latência (excelente / bom / instável) | `50 / 100 / 180 ms` |
+| Limiares de jitter (excelente / bom / instável) | `10 / 30 / 60 ms` |
+| Limiares de perda (excelente / bom / instável) | `2 / 3 / 5 %` |
+| Falhas para confirmar destino / quórum externo / sucessos para encerrar | `3 / 2 / 3` |
+
+Esses padrões são usados em novas configurações e para campos ausentes. Uma
+configuração de arquivo ou valores já salvos pela área administrativa em uma
+instalação existente continuam prevalecendo; atualizar o binário não os
+substitui.
+
 ### O que exige reinício
 
 Definidos apenas no arquivo JSON:

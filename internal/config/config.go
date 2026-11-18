@@ -269,8 +269,8 @@ func Default() *Config {
 			{Name: "G1", Target: "https://g1.globo.com", Kind: ServiceHTTPS, Interval: Duration(DefaultServiceInterval), Timeout: Duration(DefaultServiceTimeout), ExpectStatus: DefaultServiceStatus},
 			{Name: "Microsoft 365", Target: "https://www.office.com", Kind: ServiceHTTPS, Interval: Duration(DefaultServiceInterval), Timeout: Duration(DefaultServiceTimeout), ExpectStatus: DefaultServiceStatus},
 		},
-		PingInterval:       Duration(time.Second),
-		PingTimeout:        Duration(time.Second),
+		PingInterval:       Duration(3 * time.Second),
+		PingTimeout:        Duration(2 * time.Second),
 		LiveWindow:         Duration(15 * time.Minute),
 		RawRetention:       Duration(time.Hour),
 		WriteBatchSize:     200,
@@ -286,7 +286,7 @@ func Default() *Config {
 		Thresholds: Thresholds{
 			LatencyMs:   Tier{Excellent: 50, Good: 100, Unstable: 180},
 			JitterMs:    Tier{Excellent: 10, Good: 30, Unstable: 60},
-			LossPercent: Tier{Excellent: 0.5, Good: 1, Unstable: 3},
+			LossPercent: Tier{Excellent: 2, Good: 3, Unstable: 5},
 		},
 		Quality: QualityConfig{
 			Window:       Duration(DefaultQualityWindow),
@@ -297,7 +297,7 @@ func Default() *Config {
 		IncidentPolicy: IncidentPolicy{
 			ConfirmFailures:  3,
 			WanQuorum:        2,
-			RecoverSuccesses: 2,
+			RecoverSuccesses: 3,
 		},
 		Dashboard: Dashboard{
 			RefreshCards:  Duration(3 * time.Second),

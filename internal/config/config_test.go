@@ -21,11 +21,23 @@ func TestLoadDefaultsWithoutFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.PingInterval.Std() != time.Second {
+	if cfg.PingInterval.Std() != 3*time.Second {
 		t.Fatalf("ping_interval padrão incorreto: %v", cfg.PingInterval.Std())
+	}
+	if cfg.PingTimeout.Std() != 2*time.Second {
+		t.Fatalf("ping_timeout padrão incorreto: %v", cfg.PingTimeout.Std())
 	}
 	if cfg.LiveWindow.Std() != 15*time.Minute {
 		t.Fatalf("live_window padrão incorreto: %v", cfg.LiveWindow.Std())
+	}
+	if cfg.RawRetention.Std() != time.Hour {
+		t.Fatalf("raw_retention padrão incorreto: %v", cfg.RawRetention.Std())
+	}
+	if cfg.IncidentRetention.Std() != 720*time.Hour {
+		t.Fatalf("incident_retention padrão incorreto: %v", cfg.IncidentRetention.Std())
+	}
+	if cfg.Dashboard.RefreshCards.Std() != 3*time.Second || cfg.Dashboard.RefreshCharts.Std() != 15*time.Second {
+		t.Fatalf("intervalos do dashboard padrão incorretos: %+v", cfg.Dashboard)
 	}
 	if len(cfg.Targets) != 4 {
 		t.Fatalf("esperado 4 destinos padrão, obtido %d", len(cfg.Targets))
@@ -42,8 +54,14 @@ func TestLoadDefaultsWithoutFile(t *testing.T) {
 	if cfg.Thresholds.LatencyMs != (Tier{Excellent: 50, Good: 100, Unstable: 180}) {
 		t.Fatalf("limiares de latência padrão incorretos: %+v", cfg.Thresholds.LatencyMs)
 	}
-	if cfg.Thresholds.LossPercent != (Tier{Excellent: 0.5, Good: 1, Unstable: 3}) {
+	if cfg.Thresholds.JitterMs != (Tier{Excellent: 10, Good: 30, Unstable: 60}) {
+		t.Fatalf("limiares de jitter padrão incorretos: %+v", cfg.Thresholds.JitterMs)
+	}
+	if cfg.Thresholds.LossPercent != (Tier{Excellent: 2, Good: 3, Unstable: 5}) {
 		t.Fatalf("limiares de perda padrão incorretos: %+v", cfg.Thresholds.LossPercent)
+	}
+	if cfg.IncidentPolicy.ConfirmFailures != 3 || cfg.IncidentPolicy.WanQuorum != 2 || cfg.IncidentPolicy.RecoverSuccesses != 3 {
+		t.Fatalf("política de incidentes padrão incorreta: %+v", cfg.IncidentPolicy)
 	}
 }
 
