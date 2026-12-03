@@ -8,8 +8,8 @@ específicos do cliente (sites, portais, sistemas internos) e identifica a
 operadora da conexão. Roda como serviço systemd em um Dell Wyse 3040 com
 Ubuntu Server 20.04 LTS, sem containers e sem dependências externas.
 
-- **Dashboard público**: `http://<servidor>:8080/`
-- **Área administrativa**: `http://<servidor>:8080/admin/`
+- **Dashboard público**: `http://<servidor>:8081/`
+- **Área administrativa**: `http://<servidor>:8081/admin/`
 
 ---
 
@@ -97,9 +97,10 @@ go test ./...
 ### Instalação em uma linha (recomendada)
 
 Em um Ubuntu Server limpo, com acesso à internet, um único comando instala
-tudo — binário, usuário, configuração, serviço systemd e inicialização
-automática. Ao final ele imprime os endereços de acesso, a versão instalada e
-os dados de login:
+tudo — binário, usuário, configuração, porta HTTP, serviço systemd e
+inicialização automática. O instalador é interativo: pergunta a porta HTTP,
+mostra o resumo do servidor e apresenta, no fim, o relatório com os endereços
+de acesso e as credenciais administrativas.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo bash
@@ -109,10 +110,44 @@ O comando instala **a versão mais recente publicada nas Releases**. O
 executável é baixado dessa versão — nunca de um arquivo versionado no
 repositório — e o SHA256 publicado é conferido antes de qualquer instalação.
 
-Para instalar ou reinstalar uma versão específica:
+O que o instalador faz, em ordem:
+
+1. Verifica o servidor (distribuição, arquitetura, memória, disco, privilégios)
+   e interrompe quando encontra uma condição impeditiva.
+2. Pergunta a porta HTTP (padrão **8081**; ENTER usa o padrão) e comprova que
+   ela pode ser usada de fato, com verificação dos sockets em LISTEN e
+   tentativa real de bind em IPv4 e IPv6. Portas já ocupadas são recusadas,
+   **sem encerrar nenhum processo**.
+3. Baixa o binário da Release, confere o SHA256 e instala em `/opt/ravo-monitor/`.
+4. Cria o usuário de sistema `ravo`, os diretórios e a unit systemd
+   (`/etc/ravo-monitor/config.json` é preservado em reinstalações).
+5. Cria o banco de dados e o usuário administrativo `admin`, com uma senha
+   aleatória forte.
+6. Sobe o serviço e executa testes reais: binário, configuração, banco,
+   serviço ativo, porta escutando, resposta HTTP local e os laços de coleta.
+7. Apresenta o relatório final com o status e orienta sobre o firewall.
+
+#### Instalação automatizada (sem perguntas)
+
+Para instalações em lote ou com valores predefinidos, use as variáveis de
+ambiente. O modo automatizado aplica **exatamente as mesmas validações de
+segurança** do modo interativo e termina com código diferente de zero em caso
+de falha:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo RAVO_VERSION=v1.0.0 bash
+RAVO_PORT=9090 RAVO_VERSION=v1.1.0 RAVO_NONINTERACTIVE=1 bash bootstrap.sh
+```
+
+| Variável | Efeito |
+| --- | --- |
+| `RAVO_VERSION` | Versão (tag) a instalar; vazio usa a mais recente publicada. |
+| `RAVO_PORT` | Porta HTTP desejada; vazio pergunta (ou preserva a existente). |
+| `RAVO_NONINTERACTIVE` | `1` desativa todas as perguntas. |
+
+Para instalar uma versão específica de forma interativa:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo RAVO_VERSION=v1.1.0 bash
 ```
 
 As versões publicadas, com o binário e o SHA256 de cada uma, ficam em
@@ -134,21 +169,18 @@ binário que você mesmo compilou, informe o caminho:
 sudo ./deploy/install.sh /caminho/para/ravo-monitor-linux-amd64
 ```
 
-O script é idempotente e faz o seguinte:
+O script é idempotente:
 
-1. Cria o usuário de sistema `ravo` (sem shell e sem home de login).
-2. Cria os diretórios de instalação, configuração e dados.
-3. Baixa o binário da versão publicada, confere o SHA256 e o instala em
+1. Verifica o servidor e pergunta a porta HTTP (ou usa `RAVO_PORT`).
+2. Cria o usuário de sistema `ravo` (sem shell e sem home de login).
+3. Cria os diretórios de instalação, configuração e dados.
+4. Baixa o binário da versão publicada, confere o SHA256 e o instala em
    `/opt/ravo-monitor/` (quando um binário local é informado, usa esse).
-4. Cria `/etc/ravo-monitor/config.json` a partir do exemplo, **apenas se
-   ainda não existir** — reinstalações não sobrescrevem sua configuração.
-5. Instala a unit systemd, habilita a inicialização automática e sobe o serviço.
-
-Se preferir apontar para um binário em outro lugar:
-
-```bash
-sudo ./install.sh /caminho/para/ravo-monitor-linux-amd64
-```
+5. Cria `/etc/ravo-monitor/config.json` a partir do exemplo, **apenas se ainda
+   não existir** — reinstalações não sobrescrevem sua configuração.
+6. Cria o banco de dados e o administrador inicial, salvando as credenciais.
+7. Instala a unit systemd, habilita a inicialização automática, sobe o serviço
+   e executa os testes pós-instalação.
 
 ### Layout instalado
 
@@ -159,22 +191,34 @@ sudo ./install.sh /caminho/para/ravo-monitor-linux-amd64
 | `/etc/ravo-monitor/config.json` | Configuração |
 | `/var/lib/ravo-monitor/ravo.db` | Banco SQLite |
 | `/etc/systemd/system/ravo-monitor.service` | Unit systemd |
+| `/root/ravo-monitor-credentials.txt` | Credenciais iniciais (só em instalação nova) |
 
-### Primeiro acesso
+### Primeiro acesso e credenciais
 
-Na primeira execução o sistema cria o usuário administrativo e **gera uma
-senha aleatória**, que aparece uma única vez no log:
+Em uma **instalação nova**, o instalador cria o usuário administrativo `admin`
+com uma senha aleatória forte. A senha exibida no relatório final é
+**exatamente** a válida para o primeiro acesso: ela é gerada e gravada pelo
+próprio binário (modo `-init`) e a mesma senha é usada para cadastrar o usuário.
+
+As credenciais ficam em um arquivo protegido, com permissão `600` e dono
+`root:root`:
 
 ```bash
-journalctl -u ravo-monitor | grep -i "usuário administrativo"
+sudo cat /root/ravo-monitor-credentials.txt
 ```
 
-Para definir a senha você mesmo na primeira execução, adicione as opções no
-`ExecStart` do arquivo systemd antes de subir o serviço:
+Para definir a senha você mesmo, use o modo `-init` do binário antes de subir
+o serviço:
 
+```bash
+sudo -u ravo /opt/ravo-monitor/ravo-monitor -init \
+  -config /etc/ravo-monitor/config.json -admin-password "SuaSenhaForte"
 ```
-ExecStart=/opt/ravo-monitor/ravo-monitor -config /etc/ravo-monitor/config.json -admin-user admin -admin-password "SuaSenhaForte"
-```
+
+Em **reinstalações e atualizações** o administrador não é recriado e a senha
+não é redefinida: banco, histórico, usuários, senhas, configurações e a porta
+já configurada são preservados. Por esse motivo o relatório final não mostra a
+senha novamente.
 
 Em qualquer caso, **altere a senha pelo painel administrativo** na primeira
 sessão. A senha nunca é armazenada em texto puro: é guardada como hash
@@ -217,7 +261,7 @@ Definidos apenas no arquivo JSON:
 
 | Parâmetro | Descrição |
 | --- | --- |
-| `listen_addr` | Porta de escuta da interface (padrão `:8080`). |
+| `listen_addr` | Porta de escuta da interface (padrão `:8081`). |
 | `database_path` | Caminho do banco SQLite. |
 | `live_window` | Janela mantida em memória com resolução total. |
 | `write_batch_size`, `write_flush_interval` | Gravação em lote, para poupar o eMMC. |
@@ -233,20 +277,29 @@ sudo systemctl restart ravo-monitor
 ### Configuração de porta
 
 A porta da interface é definida por `listen_addr`, no
-`/etc/ravo-monitor/config.json` (padrão `:8080`):
+`/etc/ravo-monitor/config.json` (padrão `:8081`; o instalador grava no arquivo
+a porta escolhida durante a instalação):
 
 ```json
 {
-  "listen_addr": ":8080"
+  "listen_addr": ":8081"
 }
 ```
 
-O campo aceita o formato `host:porta` do Go: `:8080` escuta em todas as
-interfaces, `127.0.0.1:8080` restringe ao próprio servidor. A mudança exige
+O campo aceita o formato `host:porta` do Go: `:8081` escuta em todas as
+interfaces, `127.0.0.1:8081` restringe ao próprio servidor. A mudança exige
 reiniciar o serviço:
 
 ```bash
 sudo systemctl restart ravo-monitor
+```
+
+Para **alterar a porta depois de instalado**, a forma segura é rodar o
+instalador informando a nova porta; ele valida a disponibilidade, atualiza o
+`config.json` (guardando uma cópia em `config.json.bak`) e reinicia o serviço:
+
+```bash
+sudo RAVO_PORT=9090 ./deploy/install.sh
 ```
 
 Para confirmar em qual porta o serviço está escutando:
@@ -344,7 +397,7 @@ Para automatizar o backup diário às 3h, crie
 # versão mais recente publicada nas Releases
 sudo ./deploy/update.sh
 # versão específica (o executável vem do código-fonte daquela tag)
-sudo RAVO_VERSION=v1.0.0 ./deploy/update.sh
+sudo RAVO_VERSION=v1.1.0 ./deploy/update.sh
 # binário que você mesmo compilou
 sudo ./deploy/update.sh /caminho/para/ravo-monitor-linux-amd64
 ```
@@ -399,7 +452,7 @@ sudo systemctl start ravo-monitor
 Para voltar a uma versão publicada específica, reinstale-a:
 
 ```bash
-sudo RAVO_VERSION=v1.0.0 ./deploy/update.sh
+sudo RAVO_VERSION=v1.1.0 ./deploy/update.sh
 ```
 
 Se for necessário retroceder o próprio banco, restaure a cópia de segurança
@@ -562,7 +615,7 @@ systemctl cat ravo-monitor
 **A porta não responde**
 
 ```bash
-ss -lntp | grep 8080
+ss -lntp | grep 8081
 sudo ufw status
 ```
 
@@ -629,7 +682,7 @@ isso a maior parte da configuração é aplicada sem reiniciar o serviço.
 go run ./cmd/ravo-monitor -config deploy/config.example.json
 ```
 
-Abre em `http://localhost:8080/`. A senha inicial do administrador é impressa
+Abre em `http://localhost:8081/`. A senha inicial do administrador é impressa
 no console e pode ser fixada com `-admin-password "SuaSenha"`.
 
 ### Testes e verificação
@@ -684,8 +737,8 @@ detecta uma divergência entre a configuração de exemplo e o código.
 Para publicar:
 
 ```bash
-git tag -a v1.0.0 -m "RAVO NETWORK MONITOR v1.0.0"
-git push origin v1.0.0
+git tag -a v1.1.0 -m "RAVO NETWORK MONITOR v1.1.0"
+git push origin v1.1.0
 ```
 
 A execução do workflow pode ser acompanhada na aba *Actions*; ao terminar, a

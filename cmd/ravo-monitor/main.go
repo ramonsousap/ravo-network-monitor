@@ -38,10 +38,25 @@ func main() {
 	adminPassword := flag.String("admin-password", "", "senha do primeiro acesso (vazio gera uma senha aleatória)")
 	showVersion := flag.Bool("version", false, "mostra a versão do binário e encerra")
 	checkConfig := flag.Bool("check-config", false, "valida a configuração, imprime o resumo e encerra")
+	initOnly := flag.Bool("init", false, "cria o banco e o usuário administrativo inicial e encerra")
+	credentialsFile := flag.String("credentials-file", "", "arquivo onde gravar as credenciais iniciais em modo -init")
+
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Printf("%s %s (%s/%s, %s)\n", binaryName, version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+		return
+	}
+
+	// O modo -init prepara o banco e cria o usuário administrativo inicial
+	// antes de o serviço subir. A senha nasce no próprio binário e é entregue
+	// ao instalador por um arquivo com permissão restrita — nunca por
+	// argumento de linha de comando nem pelo log do serviço.
+	if *initOnly {
+		if err := initialize(*configPath, *adminUser, *adminPassword, *credentialsFile); err != nil {
+			fmt.Fprintf(os.Stderr, "falha ao inicializar: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -185,7 +200,16 @@ func run(logger *slog.Logger, configPath, adminUser, adminPassword string) error
 	case <-ctx.Done():
 		logger.Info("sinal recebido, encerrando")
 	case err := <-serverErr:
+		// Uma falha de bind (porta ocupada, por exemplo) precisa encerrar o
+		// processo com erro, para que o serviço systemd entre em falha e o
+		// instalador detecte o conflito em vez de declarar sucesso.
 		logger.Error("servidor HTTP falhou", "err", err)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Warn("encerramento do servidor HTTP não concluído", "err", err)
+		}
+		return fmt.Errorf("servidor HTTP: %w", err)
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -193,5 +217,51 @@ func run(logger *slog.Logger, configPath, adminUser, adminPassword string) error
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Warn("encerramento do servidor HTTP não concluído", "err", err)
 	}
+	return nil
+}
+
+// initialize prepara o banco de dados e cria o usuário administrativo inicial.
+//
+// É usado pelo instalador, antes de o serviço subir, para que a senha gerada
+// seja conhecida de forma segura: ela é gravada no arquivo indicado por
+// credentialsFile (com permissão restrita) e nunca aparece em argumentos de
+// processo ou no log. Quando já existe usuário administrativo, nada é criado
+// nem redefinido — é o caminho de uma atualização sobre uma instalação
+// existente.
+func initialize(configPath, adminUser, adminPassword, credentialsFile string) error {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+
+	db, err := database.Open(cfg.DatabasePath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	authSvc := auth.New(db, logger)
+
+	generated, err := authSvc.EnsureAdmin(context.Background(), adminUser, adminPassword)
+	if err != nil {
+		return err
+	}
+	if generated == "" {
+		fmt.Println("usuário administrativo já existe; nenhuma credencial foi alterada")
+		return nil
+	}
+
+	if credentialsFile == "" {
+		// Sem arquivo de destino, a senha só pode ser mostrada uma vez.
+		fmt.Printf("usuario=%s\nsenha=%s\n", adminUser, generated)
+		return nil
+	}
+
+	conteudo := fmt.Sprintf("usuario=%s\nsenha=%s\n", adminUser, generated)
+	if err := os.WriteFile(credentialsFile, []byte(conteudo), 0o600); err != nil {
+		return fmt.Errorf("gravando as credenciais iniciais: %w", err)
+	}
+	fmt.Printf("usuário administrativo criado; credenciais gravadas em %s\n", credentialsFile)
 	return nil
 }

@@ -8,7 +8,17 @@
 #
 # Para instalar uma versão específica, em vez da mais recente:
 #
-#   curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo RAVO_VERSION=v1.0.0 bash
+#   curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo RAVO_VERSION=v1.1.0 bash
+#
+# Instalação automatizada, sem perguntas (mesmas validações de segurança):
+#
+#   RAVO_PORT=9090 RAVO_VERSION=v1.1.0 RAVO_NONINTERACTIVE=1 bash bootstrap.sh
+#
+# Variáveis reconhecidas (repassadas ao install.sh):
+#
+#   RAVO_VERSION        tag a instalar; vazio usa a versão estável mais recente
+#   RAVO_PORT           porta HTTP; vazio pergunta (ou preserva a existente)
+#   RAVO_NONINTERACTIVE 1 desativa todas as perguntas
 #
 # O script descobre a versão publicada, baixa os arquivos dessa mesma tag
 # (scripts, unit systemd e configuração de exemplo) e executa a instalação.
@@ -50,4 +60,7 @@ SRC_DIR="$(find "${WORKDIR}" -maxdepth 1 -mindepth 1 -type d -name "${REPO_NAME}
 [[ -n "${SRC_DIR}" ]] || die "não foi possível localizar os arquivos baixados"
 
 echo "==> executando a instalação da versão ${VERSION}"
-RAVO_VERSION="${VERSION}" bash "${SRC_DIR}/deploy/install.sh"
+RAVO_VERSION="${VERSION}" \
+RAVO_PORT="${RAVO_PORT:-}" \
+RAVO_NONINTERACTIVE="${RAVO_NONINTERACTIVE:-0}" \
+  bash "${SRC_DIR}/deploy/install.sh"

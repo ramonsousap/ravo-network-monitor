@@ -201,7 +201,7 @@ type Dashboard struct {
 
 // Config reúne todos os parâmetros da aplicação.
 type Config struct {
-	// ListenAddr é o endereço de escuta da API HTTP (ex.: ":8080").
+	// ListenAddr é o endereço de escuta da API HTTP (ex.: ":8081").
 	ListenAddr string `json:"listen_addr"`
 	// DatabasePath é o caminho do arquivo SQLite.
 	DatabasePath string `json:"database_path"`
@@ -253,7 +253,7 @@ type Config struct {
 // Default devolve a configuração padrão da aplicação.
 func Default() *Config {
 	return &Config{
-		ListenAddr:   ":8080",
+		ListenAddr:   ":8081",
 		DatabasePath: "ravo.db",
 		Targets: []Target{
 			{Name: "Cloudflare", Address: "1.1.1.1", Kind: KindExternal},
@@ -333,7 +333,7 @@ func Load(path string) (*Config, error) {
 
 func (c *Config) normalize() {
 	if c.ListenAddr == "" {
-		c.ListenAddr = ":8080"
+		c.ListenAddr = ":8081"
 	}
 	if c.DatabasePath == "" {
 		c.DatabasePath = "ravo.db"
