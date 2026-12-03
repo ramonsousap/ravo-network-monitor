@@ -631,9 +631,30 @@ agora* (uma vez a cada 30 segundos) para tentar de novo.
 
 **A senha administrativa foi perdida**
 
-Não há recuperação: o hash fica no banco. Remova o usuário e deixe o sistema
-recriá-lo na próxima inicialização com uma nova senha gerada. Faça um backup
-antes.
+Primeiro confira o arquivo de credenciais da instalação:
+
+```bash
+sudo cat /root/ravo-monitor-credentials.txt
+```
+
+Esse arquivo existe apenas em instalações novas. Se não existir (ou se a senha
+já tiver sido alterada no painel), o hash no banco não permite recuperá-la. Para
+gerar uma senha nova, remova o usuário administrativo e use o modo `-init` do
+binário, que recria o administrador e grava a nova senha (faça um backup antes):
+
+```bash
+sudo systemctl stop ravo-monitor
+sudo sqlite3 /var/lib/ravo-monitor/ravo.db "DELETE FROM admin_users; DELETE FROM admin_sessions;"
+sudo -u ravo /opt/ravo-monitor/ravo-monitor -init \
+  -config /etc/ravo-monitor/config.json \
+  -credentials-file /var/lib/ravo-monitor/.init-credentials
+sudo install -o root -g root -m 0600 \
+  /var/lib/ravo-monitor/.init-credentials /root/ravo-monitor-credentials.txt
+sudo rm -f /var/lib/ravo-monitor/.init-credentials
+sudo systemctl start ravo-monitor
+```
+
+O comando `sqlite3` vem do pacote de mesmo nome (`sudo apt-get install -y sqlite3`).
 
 ---
 
@@ -653,7 +674,12 @@ internal/service/         verificação HTTP, HTTPS, ICMP e TCP
 internal/status/          classificação de qualidade e estado geral
 internal/waninfo/         identificação do IP público e da operadora
 web/                      dashboard e admin embutidos no binário
-deploy/                   unit systemd, instalação, atualização e backup
+deploy/                   instalação, atualização, backup e unit systemd
+  bootstrap.sh            instalador de um comando (baixa a versão e executa)
+  install.sh              instalação e reinstalação
+  lib.sh                  funções compartilhadas dos scripts
+  update.sh               atualização de versão
+  backup.sh               cópia de segurança do banco
 ```
 
 ---
@@ -744,3 +770,5 @@ git push origin v1.1.0
 A execução do workflow pode ser acompanhada na aba *Actions*; ao terminar, a
 release fica disponível em
 `https://github.com/ramonsousap/ravo-network-monitor/releases`.
+
+O histórico de versões é mantido em [`CHANGELOG.md`](CHANGELOG.md).
