@@ -1,0 +1,68 @@
+name: CI
+
+# Verifica cada alteração enviada ao branch principal e cada pull request.
+# O objetivo é impedir que um binário ou uma configuração de exemplo
+# divergentes cheguem a uma versão publicada.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verificacao:
+    name: Formatação, análise e testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Formatação (gofmt)
+        run: |
+          fora="$(gofmt -l .)"
+          if [ -n "${fora}" ]; then
+            echo "arquivos fora do formato gofmt:"
+            echo "${fora}"
+            exit 1
+          fi
+
+      - name: Análise estática (go vet)
+        run: go vet ./...
+
+      - name: Testes (go test)
+        run: go test ./...
+
+  configuracao:
+    name: Binário aceita a configuração completa
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Compilar binário Linux AMD64
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go build -trimpath -ldflags="-s -w" -o ravo-monitor-linux-amd64 ./cmd/ravo-monitor
+          test -x ravo-monitor-linux-amd64
+
+      # Este passo é a proteção direta contra o incidente em que o binário
+      # publicado não reconhecia o bloco "quality" do config.example.json.
+      - name: Conferir o carregamento do config.example.json
+        run: |
+          ./ravo-monitor-linux-amd64 -version
+          ./ravo-monitor-linux-amd64 -check-config -config deploy/config.example.json

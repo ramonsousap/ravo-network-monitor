@@ -4,17 +4,21 @@
 #
 # Uso (uma linha, em máquina limpa com acesso à internet):
 #
-#   curl -fsSL https://raw.githubusercontent.com/__GITHUB_OWNER__/ravo-network-monitor/main/deploy/bootstrap.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo bash
 #
-# O script baixa o projeto do GitHub, executa a instalação (deploy/install.sh)
-# e, no final, imprime os endereços de acesso e os dados de login padrão.
+# Para instalar uma versão específica, em vez da mais recente:
+#
+#   curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo RAVO_VERSION=v1.0.0 bash
+#
+# O script descobre a versão publicada, baixa os arquivos dessa mesma tag
+# (scripts, unit systemd e configuração de exemplo) e executa a instalação.
+# O executável vem da release da versão, com o SHA256 conferido pelo
+# install.sh — nunca de um arquivo versionado no repositório.
 
 set -euo pipefail
 
 REPO_OWNER="ramonsousap"
 REPO_NAME="ravo-network-monitor"
-BRANCH="main"
-TARBALL_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/heads/${BRANCH}"
 
 die() {
   echo "erro: $*" >&2
@@ -25,14 +29,25 @@ die() {
 command -v curl >/dev/null 2>&1 || die "curl não encontrado; instale com: apt-get install -y curl"
 command -v tar >/dev/null 2>&1 || die "tar não encontrado"
 
+VERSION="${RAVO_VERSION:-}"
+if [[ -z "${VERSION}" ]]; then
+  echo "==> consultando a versão mais recente publicada"
+  VERSION="$(curl -fsSL "https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest" |
+    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+  [[ -n "${VERSION}" ]] || die "nenhuma versão publicada foi encontrada; informe RAVO_VERSION=vX.Y.Z"
+fi
+
+TARBALL_URL="https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/tags/${VERSION}"
+
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "${WORKDIR}"' EXIT
 
-echo "==> baixando o RAVO NETWORK MONITOR (branch ${BRANCH})"
-curl -fsSL "${TARBALL_URL}" | tar -xz -C "${WORKDIR}"
+echo "==> baixando os arquivos da versão ${VERSION}"
+curl -fsSL "${TARBALL_URL}" | tar -xz -C "${WORKDIR}" ||
+  die "não foi possível baixar a versão ${VERSION}"
 
 SRC_DIR="$(find "${WORKDIR}" -maxdepth 1 -mindepth 1 -type d -name "${REPO_NAME}-*" | head -n1)"
 [[ -n "${SRC_DIR}" ]] || die "não foi possível localizar os arquivos baixados"
 
-echo "==> executando a instalação"
-bash "${SRC_DIR}/deploy/install.sh"
+echo "==> executando a instalação da versão ${VERSION}"
+RAVO_VERSION="${VERSION}" bash "${SRC_DIR}/deploy/install.sh"

@@ -50,6 +50,9 @@ escolha fica guardada no navegador.
 - Ubuntu Server 20.04 LTS, x86_64.
 - systemd.
 - Acesso de rede à internet e ao gateway LAN do pfSense.
+- Dimensionamento: foi projetado para o Dell Wyse 3040 (Intel Atom x5-Z8350,
+  2 GB de RAM, 8 GB de eMMC) descrito na visão geral; não exige servidor
+  dedicado. Reserve alguns gigabytes para o histórico de medições.
 
 **Máquina de desenvolvimento**
 
@@ -95,11 +98,25 @@ go test ./...
 
 Em um Ubuntu Server limpo, com acesso à internet, um único comando instala
 tudo — binário, usuário, configuração, serviço systemd e inicialização
-automática. Ao final ele imprime os endereços de acesso e os dados de login:
+automática. Ao final ele imprime os endereços de acesso, a versão instalada e
+os dados de login:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo bash
 ```
+
+O comando instala **a versão mais recente publicada nas Releases**. O
+executável é baixado dessa versão — nunca de um arquivo versionado no
+repositório — e o SHA256 publicado é conferido antes de qualquer instalação.
+
+Para instalar ou reinstalar uma versão específica:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ramonsousap/ravo-network-monitor/main/deploy/bootstrap.sh | sudo RAVO_VERSION=v1.0.0 bash
+```
+
+As versões publicadas, com o binário e o SHA256 de cada uma, ficam em
+`https://github.com/ramonsousap/ravo-network-monitor/releases`.
 
 ### Instalação manual (a partir do repositório)
 
@@ -109,17 +126,20 @@ cd ravo-network-monitor
 sudo ./deploy/install.sh
 ```
 
-Ou copie a pasta `deploy/` (com o binário Linux dentro) para o servidor e rode:
+Como o repositório não versiona executáveis, o `install.sh` sem argumento
+baixa o binário da versão publicada e confere o SHA256. Para instalar um
+binário que você mesmo compilou, informe o caminho:
 
 ```bash
-sudo ./install.sh
+sudo ./deploy/install.sh /caminho/para/ravo-monitor-linux-amd64
 ```
 
 O script é idempotente e faz o seguinte:
 
 1. Cria o usuário de sistema `ravo` (sem shell e sem home de login).
 2. Cria os diretórios de instalação, configuração e dados.
-3. Instala o binário em `/opt/ravo-monitor/`.
+3. Baixa o binário da versão publicada, confere o SHA256 e o instala em
+   `/opt/ravo-monitor/` (quando um binário local é informado, usa esse).
 4. Cria `/etc/ravo-monitor/config.json` a partir do exemplo, **apenas se
    ainda não existir** — reinstalações não sobrescrevem sua configuração.
 5. Instala a unit systemd, habilita a inicialização automática e sobe o serviço.
@@ -210,6 +230,53 @@ Depois de alterar qualquer um deles:
 sudo systemctl restart ravo-monitor
 ```
 
+### Configuração de porta
+
+A porta da interface é definida por `listen_addr`, no
+`/etc/ravo-monitor/config.json` (padrão `:8080`):
+
+```json
+{
+  "listen_addr": ":8080"
+}
+```
+
+O campo aceita o formato `host:porta` do Go: `:8080` escuta em todas as
+interfaces, `127.0.0.1:8080` restringe ao próprio servidor. A mudança exige
+reiniciar o serviço:
+
+```bash
+sudo systemctl restart ravo-monitor
+```
+
+Para confirmar em qual porta o serviço está escutando:
+
+```bash
+ss -lntp | grep ravo-monitor
+```
+
+> Portas abaixo de 1024 exigem `CAP_NET_BIND_SERVICE` na unit, conforme a
+> seção de segurança.
+
+### Diagnóstico do serviço
+
+O próprio binário traz dois modos de verificação, que não abrem o banco nem
+disputam o socket ICMP:
+
+```bash
+# versão instalada, plataforma e versão do Go
+/opt/ravo-monitor/ravo-monitor -version
+
+# valida a configuração e imprime o resumo dos blocos reconhecidos
+/opt/ravo-monitor/ravo-monitor -check-config -config /etc/ravo-monitor/config.json
+```
+
+O `-check-config` termina com código `0` quando a configuração é aceita e
+imprime os blocos `thresholds`, `quality`, `incident_policy` e `dashboard`; um
+campo desconhecido no JSON faz a validação falhar com código `1` e a mensagem
+`configuração inválida: ... unknown field "..."`. Use-o antes de reiniciar o
+serviço para saber se o arquivo será aceito.
+
 ### O que é aplicado a quente
 
 Alterados pelo painel administrativo e aplicados **sem reiniciar o serviço**:
@@ -271,16 +338,72 @@ Para automatizar o backup diário às 3h, crie
 0 3 * * * root /opt/ravo-monitor/deploy/backup.sh >/dev/null 2>&1
 ```
 
-### Atualização
+### Atualização de versão
 
 ```bash
-sudo ./deploy/update.sh                       # usa ./ravo-monitor-linux-amd64 ao lado do script
-sudo ./deploy/update.sh /caminho/para/binário
+# versão mais recente publicada nas Releases
+sudo ./deploy/update.sh
+# versão específica (o executável vem do código-fonte daquela tag)
+sudo RAVO_VERSION=v1.0.0 ./deploy/update.sh
+# binário que você mesmo compilou
+sudo ./deploy/update.sh /caminho/para/ravo-monitor-linux-amd64
 ```
 
-O script faz um backup, para o serviço, troca o binário e sobe de novo. Se o
-serviço não voltar a ficar ativo, ele mostra as últimas linhas do log e
-termina com erro.
+Sem um binário local, o `update.sh` resolve a tag desejada, baixa o executável
+da release **daquela versão** e confere o SHA256 publicado antes de instalar —
+o servidor nunca recebe um binário de uma publicação anterior por engano.
+Quando um binário é informado no argumento, ele tem precedência.
+
+A troca segue esta ordem:
+
+1. Cópia de segurança do banco (`backup.sh`).
+2. Preserva o binário atual em `/opt/ravo-monitor/ravo-monitor.previous`.
+3. Para o serviço e instala o binário novo.
+4. Confere se a versão nova **aceita a configuração em uso** (`-check-config`).
+   Se não aceitar, o binário anterior volta ao lugar e o serviço sobe com ele.
+5. Sobe o serviço e confirma que ficou ativo.
+
+Se o serviço não voltar a ficar ativo, o script mostra as últimas linhas do
+log, aponta o binário anterior e termina com erro — nada é publicado antes de
+passar por essas checagens.
+
+### Recuperação de backup
+
+O `backup.sh` grava cópias em `/var/backups/ravo-monitor/ravo-AAAAMMDD-HHMMSS.db`
+(mantendo as 14 mais recentes). Para restaurar:
+
+```bash
+sudo systemctl stop ravo-monitor
+sudo cp /var/backups/ravo-monitor/ravo-20261203-030000.db /var/lib/ravo-monitor/ravo.db
+sudo rm -f /var/lib/ravo-monitor/ravo.db-wal /var/lib/ravo-monitor/ravo.db-shm
+sudo chown ravo:ravo /var/lib/ravo-monitor/ravo.db
+sudo systemctl start ravo-monitor
+```
+
+A cópia substitui medições, incidentes, usuários e configurações salvas. O
+arquivo de configuração `/etc/ravo-monitor/config.json` **não** faz parte do
+backup do banco: guarde-o separadamente.
+
+### Procedimento de rollback
+
+Voltar para a versão anterior instalada (a que ficou em `ravo-monitor.previous`):
+
+```bash
+sudo systemctl stop ravo-monitor
+sudo install -o root -g root -m 0755 \
+  /opt/ravo-monitor/ravo-monitor.previous /opt/ravo-monitor/ravo-monitor
+sudo systemctl start ravo-monitor
+/opt/ravo-monitor/ravo-monitor -version
+```
+
+Para voltar a uma versão publicada específica, reinstale-a:
+
+```bash
+sudo RAVO_VERSION=v1.0.0 ./deploy/update.sh
+```
+
+Se for necessário retroceder o próprio banco, restaure a cópia de segurança
+feita pelo `update.sh` conforme a seção **Recuperação de backup** acima.
 
 ### Desinstalação
 
@@ -536,5 +659,35 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
   -o deploy/ravo-monitor-linux-amd64 ./cmd/ravo-monitor
 ```
 
-O binário é estático e não precisa de runtime na máquina de destino. O instalador
-de uma linha baixa exatamente esse arquivo do ramo `main`.
+O binário é estático e não precisa de runtime na máquina de destino. Ele **não
+é versionado no repositório**: é gerado pelo GitHub Actions a partir da tag
+publicada, e o instalador baixa o executável da release daquela versão, com o
+SHA256 conferido. Assim o binário distribuído sempre corresponde ao
+código-fonte da versão instalada.
+
+### Publicação de uma versão
+
+O binário distribuído é produzido pela integração contínua, nunca pela máquina
+de quem publica. Ao criar uma tag `vX.Y.Z` e enviá-la, o workflow
+`.github/workflows/release.yml`:
+
+1. roda `gofmt`, `go vet` e `go test ./...`;
+2. compila o binário Linux AMD64 com `-X main.version=<tag>`;
+3. executa `-version` e valida `deploy/config.example.json` com `-check-config`;
+4. calcula o SHA256 e publica a Release com o binário e o arquivo `.sha256`.
+
+O workflow `.github/workflows/ci.yml` roda as mesmas verificações em cada push
+para `main` e em cada pull request, incluindo o carregamento do
+`config.example.json` pelo binário compilado — exatamente a checagem que
+detecta uma divergência entre a configuração de exemplo e o código.
+
+Para publicar:
+
+```bash
+git tag -a v1.0.0 -m "RAVO NETWORK MONITOR v1.0.0"
+git push origin v1.0.0
+```
+
+A execução do workflow pode ser acompanhada na aba *Actions*; ao terminar, a
+release fica disponível em
+`https://github.com/ramonsousap/ravo-network-monitor/releases`.

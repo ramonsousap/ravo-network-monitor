@@ -4,6 +4,11 @@
 *.exe
 /dist/
 
+# O executável distribuído vem das Releases, nunca do repositório: versionar
+# um binário foi o que permitiu que ele divergisse do código-fonte.
+/deploy/ravo-monitor-linux-amd64
+/deploy/ravo-monitor-linux-amd64.sha256
+
 # Banco de dados local de desenvolvimento
 *.db
 *.db-shm

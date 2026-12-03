@@ -31,10 +31,32 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 command -v systemctl >/dev/null 2>&1 || die "systemd não encontrado neste sistema"
-
-[[ -f "${BINARY_SRC}" ]] || die "binário não encontrado: ${BINARY_SRC}"
 [[ -f "${UNIT_SRC}" ]] || die "arquivo systemd não encontrado: ${UNIT_SRC}"
 [[ -f "${CONFIG_SRC}" ]] || die "configuração de exemplo não encontrada: ${CONFIG_SRC}"
+
+# Sem um binário ao lado do script, a versão publicada é baixada da release e
+# conferida pelo SHA256. É o caminho do instalador de uma linha, e garante que
+# o executável venha do código-fonte da versão instalada.
+TMP_DIR=""
+cleanup() {
+  [[ -n "${TMP_DIR}" ]] && rm -rf "${TMP_DIR}"
+}
+trap cleanup EXIT
+
+if [[ ! -f "${BINARY_SRC}" ]]; then
+  [[ -f "${SCRIPT_DIR}/lib.sh" ]] || die "lib.sh não encontrado ao lado de install.sh"
+  # shellcheck source=deploy/lib.sh
+  source "${SCRIPT_DIR}/lib.sh"
+
+  VERSION="$(ravo_resolve_version "${RAVO_VERSION:-}")"
+  TMP_DIR="$(mktemp -d)"
+  BINARY_SRC="${TMP_DIR}/${SERVICE_NAME}-linux-amd64"
+
+  echo "==> baixando a versão ${VERSION} e conferindo o SHA256"
+  ravo_download_binary "${VERSION}" "${BINARY_SRC}"
+fi
+
+[[ -f "${BINARY_SRC}" ]] || die "binário não encontrado: ${BINARY_SRC}"
 
 echo "==> criando usuário de serviço ${SERVICE_USER}"
 if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
@@ -90,6 +112,8 @@ if ! systemctl is-active --quiet "${SERVICE_NAME}.service"; then
   exit 1
 fi
 
+INSTALLED_VERSION="$("${INSTALL_DIR}/${SERVICE_NAME}" -version 2>/dev/null || echo 'desconhecida')"
+
 IP_LOCAL="$(hostname -I 2>/dev/null | awk '{print $1}')"
 PORT="$(sed -n 's/.*"listen_addr"[[:space:]]*:[[:space:]]*"\(:[0-9]*\)".*/\1/p' "${CONFIG_DIR}/config.json")"
 PORT="${PORT:-:8080}"
@@ -107,6 +131,7 @@ Instalação concluída.
   Admin     : http://${IP_LOCAL:-<ip-do-servidor>}${PORT}/admin/
   Dados     : ${DATA_DIR}
   Config    : ${CONFIG_DIR}/config.json
+  Versão    : ${INSTALLED_VERSION}
 
   Login     : admin
   Senha     : ${ADMIN_PASS:-<já definida em instalação anterior>}

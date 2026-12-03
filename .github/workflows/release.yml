@@ -1,0 +1,77 @@
+name: Release
+
+# Publica uma versão a partir de uma tag "vX.Y.Z".
+#
+# O binário é compilado do próprio commit da tag, conferido contra o
+# config.example.json do mesmo commit, e publicado junto do SHA256. Assim o
+# instalador sempre baixa um executável coerente com o código-fonte da versão.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    name: Compilar, conferir e publicar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Formatação (gofmt)
+        run: |
+          fora="$(gofmt -l .)"
+          if [ -n "${fora}" ]; then
+            echo "arquivos fora do formato gofmt:"
+            echo "${fora}"
+            exit 1
+          fi
+
+      - name: Análise estática (go vet)
+        run: go vet ./...
+
+      - name: Testes (go test)
+        run: go test ./...
+
+      - name: Compilar o binário Linux AMD64 da tag
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" \
+            -o ravo-monitor-linux-amd64 ./cmd/ravo-monitor
+          test -x ravo-monitor-linux-amd64
+          ./ravo-monitor-linux-amd64 -version
+
+      - name: Conferir o carregamento do config.example.json
+        run: ./ravo-monitor-linux-amd64 -check-config -config deploy/config.example.json
+
+      - name: Calcular o SHA256
+        run: |
+          set -euo pipefail
+          sha256sum ravo-monitor-linux-amd64 > ravo-monitor-linux-amd64.sha256
+          sha256sum -c ravo-monitor-linux-amd64.sha256
+          cat ravo-monitor-linux-amd64.sha256
+
+      - name: Publicar a versão com os artefatos
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            ravo-monitor-linux-amd64 \
+            ravo-monitor-linux-amd64.sha256 \
+            --title "RAVO NETWORK MONITOR ${GITHUB_REF_NAME}" \
+            --generate-notes

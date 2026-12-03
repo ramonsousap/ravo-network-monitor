@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -23,18 +25,90 @@ import (
 	"ravo-monitor/internal/waninfo"
 )
 
+// binaryName identifica o binário nas mensagens de versão e diagnóstico.
+const binaryName = "ravo-monitor"
+
+// version é preenchida na compilação com -ldflags "-X main.version=<tag>".
+// Quando o binário é compilado sem essa marcação, vale "dev".
+var version = "dev"
+
 func main() {
 	configPath := flag.String("config", "", "caminho do arquivo de configuração JSON (opcional)")
 	adminUser := flag.String("admin-user", "admin", "usuário administrativo criado no primeiro acesso")
 	adminPassword := flag.String("admin-password", "", "senha do primeiro acesso (vazio gera uma senha aleatória)")
+	showVersion := flag.Bool("version", false, "mostra a versão do binário e encerra")
+	checkConfig := flag.Bool("check-config", false, "valida a configuração, imprime o resumo e encerra")
 	flag.Parse()
 
+	if *showVersion {
+		fmt.Printf("%s %s (%s/%s, %s)\n", binaryName, version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+		return
+	}
+
+	// A conferência da configuração roda sem abrir o banco, sem usar o socket
+	// ICMP e sem ocupar a porta de escuta: serve para validar o arquivo antes
+	// de publicar uma versão e para diagnosticar o serviço no servidor.
+	if *checkConfig {
+		if err := checkConfiguration(*configPath); err != nil {
+			fmt.Fprintf(os.Stderr, "configuração inválida: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger.Info("iniciando", "versao", version, "plataforma", runtime.GOOS+"/"+runtime.GOARCH)
 
 	if err := run(logger, *configPath, *adminUser, *adminPassword); err != nil {
 		logger.Error("encerrando por falha", "err", err)
 		os.Exit(1)
 	}
+}
+
+// checkConfiguration carrega e valida a configuração sem abrir o banco nem
+// disputar o socket ICMP, imprimindo um resumo dos blocos reconhecidos.
+//
+// O resumo confirma explicitamente os blocos thresholds, quality,
+// incident_policy e dashboard: é a prova de que o binário em execução entende
+// a configuração completa entregue junto.
+func checkConfiguration(path string) error {
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+
+	origem := path
+	if origem == "" {
+		origem = "(apenas valores padrão)"
+	}
+
+	externos, gateways := 0, 0
+	for _, t := range cfg.Targets {
+		if t.Kind == config.KindGateway {
+			gateways++
+			continue
+		}
+		externos++
+	}
+
+	fmt.Printf("configuração válida: %s\n", origem)
+	fmt.Printf("  versão: %s\n", version)
+	fmt.Printf("  listen_addr: %s\n", cfg.ListenAddr)
+	fmt.Printf("  database_path: %s\n", cfg.DatabasePath)
+	fmt.Printf("  destinos: %d (%d externos, %d gateway)\n", len(cfg.Targets), externos, gateways)
+	fmt.Printf("  serviços: %d\n", len(cfg.Services))
+	fmt.Printf("  thresholds: latência %.4g/%.4g/%.4g ms, jitter %.4g/%.4g/%.4g ms, perda %.4g/%.4g/%.4g %%\n",
+		cfg.Thresholds.LatencyMs.Excellent, cfg.Thresholds.LatencyMs.Good, cfg.Thresholds.LatencyMs.Unstable,
+		cfg.Thresholds.JitterMs.Excellent, cfg.Thresholds.JitterMs.Good, cfg.Thresholds.JitterMs.Unstable,
+		cfg.Thresholds.LossPercent.Excellent, cfg.Thresholds.LossPercent.Good, cfg.Thresholds.LossPercent.Unstable)
+	fmt.Printf("  quality: janela %s, mínimo %d amostras, piora %s, recuperação %s\n",
+		cfg.Quality.Window.Std(), cfg.Quality.MinSamples,
+		cfg.Quality.DegradeAfter.Std(), cfg.Quality.RecoverAfter.Std())
+	fmt.Printf("  incident_policy: confirm_failures %d, wan_quorum %d, recover_successes %d\n",
+		cfg.IncidentPolicy.ConfirmFailures, cfg.IncidentPolicy.WanQuorum, cfg.IncidentPolicy.RecoverSuccesses)
+	fmt.Printf("  dashboard: indicadores %s, gráficos %s\n",
+		cfg.Dashboard.RefreshCards.Std(), cfg.Dashboard.RefreshCharts.Std())
+	return nil
 }
 
 func run(logger *slog.Logger, configPath, adminUser, adminPassword string) error {
